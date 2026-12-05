@@ -57,7 +57,7 @@ function parseJsonEnvelope (value) {
 }
 
 const IMAGE_DATA_URL_PATTERN = /^data:(image\/(?:png|jpe?g|webp|gif|avif|tiff?|bmp|x-icon))(?:;[^,]*)?;base64,([A-Za-z0-9+/_\-\s]+={0,2})$/i
-const EMBEDDED_IMAGE_DATA_URL_PATTERN = /(data:image\/(?:png|jpe?g|webp|gif|avif|tiff?|bmp|x-icon)(?:;[^,]*)?;base64,[A-Za-z0-9+/_\-\s]+={0,2})/i
+const EMBEDDED_IMAGE_DATA_URL_PATTERN = /(data:image\/(?:png|jpe?g|webp|gif|avif|tiff?|bmp|x-icon)(?:;[^,]*)?;base64,[A-Za-z0-9+/_\-]+={0,2})/i
 const SVG_DATA_URL_PATTERN = /^data:image\/svg\+xml(?:;charset=[^;,]+)?(?:;base64)?,([\s\S]*)$/i
 const IMAGE_URL_PATTERN = /^https?:\/\/[^\s"'<>]+$/i
 function stripImageCodeFence (value) {
@@ -99,17 +99,39 @@ function imageDataUrl (mimeType, value) {
   return `data:${normalizeImageMimeType(mimeType)};base64,${encoded}`
 }
 
+function toImageBytesView (value) {
+  if (value instanceof Uint8Array || value instanceof Uint8ClampedArray) {
+    return value.length > 0 ? value : null
+  }
+  if (ArrayBuffer.isView(value)) {
+    return value.byteLength > 0 ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : null
+  }
+  if (value instanceof ArrayBuffer) {
+    return value.byteLength > 0 ? new Uint8Array(value) : null
+  }
+  if (Array.isArray(value) && value.length > 0) {
+    const out = new Uint8Array(value.length)
+    for (let index = 0; index < value.length; index += 1) {
+      const byte = value[index]
+      if (!Number.isInteger(byte) || byte < 0 || byte > 255) return null
+      out[index] = byte
+    }
+    return out
+  }
+  return null
+}
+
 function isImageByteArray (value) {
-  if (!Array.isArray(value) && !ArrayBuffer.isView(value)) return false
-  const bytes = Array.from(value)
-  return Boolean(bytes.length && bytes.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255))
+  return Boolean(toImageBytesView(value))
 }
 
 function imageBytesDataUrl (mimeType, value) {
-  if (!isImageByteArray(value)) return ''
-  const bytes = Array.from(value)
+  const bytes = toImageBytesView(value)
+  if (!bytes) return ''
   let binary = ''
-  for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.slice(index, index + 0x8000))
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, Math.min(bytes.length, index + 0x8000)))
+  }
   return imageDataUrl(mimeType, btoa(binary))
 }
 

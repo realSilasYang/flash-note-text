@@ -53,7 +53,17 @@ function copyText (text) {
   return true
 }
 
+function isIgnorableBrowserError (reason) {
+  const text = typeof reason === 'string'
+    ? reason
+    : typeof reason?.message === 'string'
+      ? reason.message
+      : ''
+  return /^ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/i.test(text.trim())
+}
+
 function showGlobalError (reason, type) {
+  if (isIgnorableBrowserError(reason)) return
   const language = getUiLanguage()
   const error = normalizeError(reason)
   const errorId = hashString(`${error.name}:${error.message}:${error.stack.split('\n')[1] || ''}`)
@@ -107,7 +117,12 @@ function showGlobalError (reason, type) {
   const closeBtnEl = document.createElement('button')
   closeBtnEl.className = 'global-error-btn'
   closeBtnEl.textContent = t(language, 'error.close')
-  closeBtnEl.onclick = () => cardEl?.remove()
+  closeBtnEl.onclick = () => {
+    cardEl?.remove()
+    if (containerEl && containerEl.childElementCount === 0) {
+      containerEl.remove()
+    }
+  }
 
   const copyBtnEl = document.createElement('button')
   copyBtnEl.className = 'global-error-btn'
@@ -121,6 +136,9 @@ function showGlobalError (reason, type) {
   actionsEl.append(copyBtnEl, closeBtnEl)
   headerEl.append(titleEl, actionsEl)
   cardEl.append(headerEl, messageEl, detailsEl)
+  while (containerEl.childElementCount >= 5) {
+    containerEl.firstElementChild?.remove()
+  }
   containerEl.appendChild(cardEl)
 }
 

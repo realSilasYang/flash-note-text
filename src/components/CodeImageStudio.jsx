@@ -37,18 +37,28 @@ import { usePreviewFit } from './usePreviewFit'
 const WIDTH_MIN = 520
 const WIDTH_MAX = 1280
 
+const PARTNER_THEME_SWATCHES = Object.freeze({
+  vercel: 'linear-gradient(140deg, #2b2b2b, #000000)',
+  rabbit: 'linear-gradient(140deg, #1f1f1f, #000000)',
+  supabase: 'linear-gradient(140deg, #121212, #3ecf8e)',
+  tailwind: 'linear-gradient(140deg, #0f172a, #38bdf8)',
+  openai: 'linear-gradient(140deg, #121a29, #10a37f)',
+  mintlify: 'linear-gradient(140deg, #070a08, #55d799)',
+  prisma: 'linear-gradient(140deg, #0c1d26, #71e8df)',
+  clerk: 'linear-gradient(140deg, #191919, #6c47ff)'
+})
+
 function ThemeOption ({ label, theme }) {
+  const swatchBackground = theme.partner
+    ? (PARTNER_THEME_SWATCHES[theme.id] || `linear-gradient(140deg,${theme.background.from},${theme.background.to})`)
+    : `linear-gradient(140deg,${theme.background.from},${theme.background.to})`
   return (
     <span className="ci-theme-option">
-      {theme.partner ? (
-        <Box component="img" className="ci-theme-option-icon" src={`./code-image/${theme.id}.svg`} alt="" />
-      ) : (
-        <Box
-          component="span"
-          className="ci-theme-option-swatch"
-          sx={{ background: `linear-gradient(140deg,${theme.background.from},${theme.background.to})` }}
-        />
-      )}
+      <Box
+        component="span"
+        className="ci-theme-option-swatch"
+        sx={{ background: swatchBackground }}
+      />
       <span className="ci-theme-option-label">{label}</span>
     </span>
   )

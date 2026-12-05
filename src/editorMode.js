@@ -71,7 +71,10 @@ export function loadCodeLanguageOptions () {
   if (!codeLanguageOptionsPromise) {
     codeLanguageOptionsPromise = import('@codemirror/language-data').then(({ languages }) => (
       languages.map(language => ({ value: language.name, label: language.name }))
-    ))
+    )).catch(error => {
+      codeLanguageOptionsPromise = null
+      throw error
+    })
   }
   return codeLanguageOptionsPromise
 }

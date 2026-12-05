@@ -259,8 +259,9 @@ function AiModelVisionIndicator ({ language, model, models }) {
 
 function AiModelOption ({ isDefault = false, language, model, models }) {
   const resolvedModel = isDefault ? resolveAiModelSelection('', models) : model
-  const label = isDefault && resolvedModel
-    ? `${getAiModelLabel(model)}：${getAiModelLabel(resolvedModel)}`
+  const resolvedLabel = resolvedModel ? getAiModelLabel(resolvedModel) : ''
+  const label = isDefault && resolvedLabel
+    ? t(language, 'ai.modelAutoCurrent', { model: resolvedLabel })
     : getAiModelLabel(model)
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, width: '100%' }}>
@@ -422,6 +423,7 @@ function SettingsDialog ({
   const [directApiKeyVisible, setDirectApiKeyVisible] = useState(false)
   const [settingsTab, setSettingsTab] = useState(initialTab === 'ai' ? 'ai' : 'general')
   const localFontsLoadingRef = useRef(false)
+  const dialogPaperRef = useRef(null)
   const isTimeMode = historyLimitMode === HISTORY_LIMIT_MODES.TIME
   const defaultImageSaveDirectory = useMemo(() => {
     try {
@@ -486,8 +488,8 @@ function SettingsDialog ({
   }, [language, localFontStatus])
 
   useEffect(() => {
-    if (open && localFontStatus === 'idle') loadLocalFonts(false)
-  }, [loadLocalFonts, localFontStatus, open])
+    if (open && settingsTab === 'general' && localFontStatus === 'idle') loadLocalFonts(false)
+  }, [loadLocalFonts, localFontStatus, open, settingsTab])
 
   const requestLocalFonts = useCallback(() => {
     if (localFontStatus !== 'loaded') loadLocalFonts(true)
@@ -569,14 +571,23 @@ function SettingsDialog ({
     }
   }
 
+  const handleDialogClose = () => {
+    const active = document.activeElement
+    if (active instanceof HTMLElement && dialogPaperRef.current?.contains(active)) {
+      active.blur()
+    }
+    onClose()
+  }
+
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={handleDialogClose}
       maxWidth="xs"
       fullWidth
       disableRestoreFocus
       PaperProps={{
+        ref: dialogPaperRef,
         sx: {
           height: 548,
           maxHeight: 'calc(100% - 32px)',

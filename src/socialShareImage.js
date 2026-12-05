@@ -29,11 +29,15 @@ export function getDefaultWechatHighlightRange (text) {
   const value = String(text || '')
   if (!value) return [0, 0]
   let start = Math.floor(value.length * 0.22)
+  if (start > 0 && value.charCodeAt(start) >= 0xdc00 && value.charCodeAt(start) <= 0xdfff) start -= 1
   let end = Math.max(start + 1, Math.ceil(value.length * 0.74))
+  if (end < value.length && value.charCodeAt(end) >= 0xdc00 && value.charCodeAt(end) <= 0xdfff) end += 1
   const leadingBoundary = value.slice(0, start).search(/[^，。！？；：,.!?;:\n]*$/)
   if (leadingBoundary >= 0) start = leadingBoundary
   const trailingBoundary = value.slice(end).search(/[，。！？；：,.!?;:\n]/)
   if (trailingBoundary >= 0) end += trailingBoundary + 1
+  if (start > 0 && value.charCodeAt(start) >= 0xdc00 && value.charCodeAt(start) <= 0xdfff) start -= 1
+  if (end < value.length && value.charCodeAt(end) >= 0xdc00 && value.charCodeAt(end) <= 0xdfff) end += 1
   return [Math.max(0, start), Math.min(value.length, end)]
 }
 

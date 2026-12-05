@@ -7,21 +7,38 @@ export function buildFormattingRequest ({ model, systemPrompt, prompt, content }
   return createAiRequest({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
 }
 
-function imageMimeType (dataUrl) {
-  return String(dataUrl || '').match(/^data:(image\/(?:png|jpeg|webp|gif|avif|tiff?|bmp|x-icon|svg\+xml))(?:;[^,]*)?;base64,/i)?.[1]?.toLowerCase() || 'image/png'
+function parseVisionDataUrl (dataUrl) {
+  const raw = String(dataUrl || '')
+  const match = raw.match(/^data:(image\/(?:png|jpe?g|webp|gif|avif|tiff?|bmp|x-icon|svg\+xml))(?:;charset=[^;,]+)?(;base64)?,([\s\S]*)$/i)
+  if (!match) return { mimeType: 'image/png', base64: '' }
+  const rawMime = match[1].toLowerCase()
+  const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime
+  if (match[2]) {
+    return { mimeType, base64: match[3].replace(/\s+/g, '') }
+  }
+  try {
+    const decoded = decodeURIComponent(match[3])
+    const bytes = new TextEncoder().encode(decoded)
+    let binary = ''
+    for (let index = 0; index < bytes.length; index += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(index, Math.min(bytes.length, index + 0x8000)))
+    }
+    return { mimeType, base64: btoa(binary) }
+  } catch {
+    return { mimeType, base64: '' }
+  }
 }
 
 export function buildVisionMessageContent ({ model, text, dataUrl }) {
   const normalizedModel = String(model || '').toLowerCase()
-  const mimeType = imageMimeType(dataUrl)
-  const base64 = String(dataUrl || '').replace(/^data:image\/(?:png|jpeg|webp|gif|avif|tiff?|bmp|x-icon|svg\+xml)(?:;[^,]*)?;base64,/i, '')
-  if (normalizedModel.includes('claude') || normalizedModel.includes('anthropic')) {
+  const { mimeType, base64 } = parseVisionDataUrl(dataUrl)
+  if ((normalizedModel.includes('claude') || normalizedModel.includes('anthropic')) && base64) {
     return [
       { type: 'text', text },
       { type: 'image', source: { type: 'base64', media_type: mimeType, data: base64 } }
     ]
   }
-  if (normalizedModel.includes('gemini') || normalizedModel.includes('google')) {
+  if ((normalizedModel.includes('gemini') || normalizedModel.includes('google')) && base64) {
     return [
       { text },
       { inline_data: { mime_type: mimeType, data: base64 } }
@@ -95,8 +112,12 @@ export function buildDirectImageApiPrompt ({ prompt, content = '', systemPrompt 
 
 export function stripOuterCodeFence (value) {
   const raw = String(value ?? '')
-  const match = raw.match(/^\s*```(?:text|plaintext|markdown|md)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```[ \t]*$/i)
-  return match ? match[1] : raw
+  const match = raw.match(/^\s*(`{3,})(?:text|plaintext|markdown|md)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\1[ \t]*$/i)
+  if (!match) return raw
+  const fence = match[1]
+  const inner = match[2]
+  const standaloneClosingFence = new RegExp(`^[ \\t]*${fence}(?!\`)[ \\t]*$`, 'm')
+  return standaloneClosingFence.test(inner) ? raw : inner
 }
 
 export function validateFormattingResult (value) {
@@ -160,13 +181,19 @@ export function startImageGeneration ({ model, prompt, content, systemPrompt, re
   // 最后改用本地参考图分析结果，让只支持文生图的自定义模型仍能获得可用的参考信息，
   // 同时不必上传二进制图片内容。
   let activeOperation = null
+  let aborted = false
   let requestIndex = 0
   const attempts = []
   const operation = new Promise((resolve, reject) => {
     const run = () => {
+      if (aborted) return
       const current = requests[requestIndex]
       activeOperation = runAiRequest({ request: current.request, model, onChunk, stream: false, expectsImage: true, direct })
       activeOperation.then(resolve).catch(error => {
+        if (aborted || error?.code === 'AI_ABORTED') {
+          reject(error)
+          return
+        }
         attempts.push({
           id: current.id,
           message: String(error?.message || '').trim(),
@@ -189,7 +216,10 @@ export function startImageGeneration ({ model, prompt, content, systemPrompt, re
     }
     run()
   })
-  operation.abort = (...args) => activeOperation?.abort?.(...args)
+  operation.abort = (...args) => {
+    aborted = true
+    return activeOperation?.abort?.(...args)
+  }
   return operation
 }
 
@@ -218,6 +248,8 @@ export function analyzeReferenceImage (dataUrl) {
         const context = canvas.getContext('2d', { willReadFrequently: true })
         context.drawImage(image, 0, 0, sampleWidth, sampleHeight)
         const pixels = context.getImageData(0, 0, sampleWidth, sampleHeight).data
+        canvas.width = 0
+        canvas.height = 0
         const buckets = new Map()
         let red = 0; let green = 0; let blue = 0; let count = 0; let transparent = 0
         let minimumLuminance = 255; let maximumLuminance = 0; let edgeCount = 0; let edgeComparisons = 0

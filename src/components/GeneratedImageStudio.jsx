@@ -147,7 +147,7 @@ function GeneratedImageStudio ({ aiImageGenerationPrompt = '', aiModel = '', con
       onExported?.()
     } catch (exportError) {
       console.error('导出 AI 生成图片失败', exportError)
-      onNotify?.(t(language, 'share.failed'), 'error')
+      onNotify?.(t(language, mode === 'copy' ? 'share.copyFailed' : 'share.failed'), 'error')
     } finally {
       setBusy('')
     }

@@ -1,4 +1,6 @@
 const xiaohongshuPreviewCache = new Map()
+const MAX_PREVIEW_CACHE_ENTRIES = 4
+const MAX_LONG_TEMPLATE_VARIANTS = 8
 
 function normalizeColor (color) {
   return String(color || '').trim().toUpperCase()
@@ -14,21 +16,31 @@ function getCacheKey (initialData) {
   return `${entryId}:${kind}`
 }
 
-function getSourceSignature (initialData) {
-  return JSON.stringify([
-    String(initialData?.title || ''),
-    String(initialData?.content || ''),
-    String(initialData?.editorMode || 'text')
-  ])
+function matchesSource (cached, initialData) {
+  if (!cached) return false
+  return cached.title === String(initialData?.title || '') &&
+    cached.content === String(initialData?.content || '') &&
+    cached.editorMode === String(initialData?.editorMode || 'text')
+}
+
+function touchCacheEntry (key, cached) {
+  xiaohongshuPreviewCache.delete(key)
+  xiaohongshuPreviewCache.set(key, cached)
+  while (xiaohongshuPreviewCache.size > MAX_PREVIEW_CACHE_ENTRIES) {
+    const oldestKey = xiaohongshuPreviewCache.keys().next().value
+    if (oldestKey === undefined) break
+    xiaohongshuPreviewCache.delete(oldestKey)
+  }
 }
 
 function ensureCache (initialData) {
   const key = getCacheKey(initialData)
-  const sourceSignature = getSourceSignature(initialData)
   let cached = xiaohongshuPreviewCache.get(key)
-  if (!cached || cached.sourceSignature !== sourceSignature) {
+  if (!matchesSource(cached, initialData)) {
     cached = {
-      sourceSignature,
+      title: String(initialData?.title || ''),
+      content: String(initialData?.content || ''),
+      editorMode: String(initialData?.editorMode || 'text'),
       cards: [],
       cardColorOffsets: new Map(),
       longTemplates: [],
@@ -37,15 +49,16 @@ function ensureCache (initialData) {
       selectedLongTemplateName: '',
       selectedLongTemplateColor: ''
     }
-    xiaohongshuPreviewCache.set(key, cached)
   }
+  touchCacheEntry(key, cached)
   return cached
 }
 
 export function getXiaohongshuPreviewCache (initialData) {
   const key = getCacheKey(initialData)
   const cached = xiaohongshuPreviewCache.get(key)
-  if (!cached || cached.sourceSignature !== getSourceSignature(initialData)) return null
+  if (!matchesSource(cached, initialData)) return null
+  touchCacheEntry(key, cached)
   return cached
 }
 
@@ -79,7 +92,14 @@ export function cacheXiaohongshuLongTemplateCards (initialData, templateName, co
   const cached = ensureCache(initialData)
   const name = String(templateName || '')
   if (name && Array.isArray(cards) && cards.length > 0) {
-    cached.longTemplateCards.set(getXiaohongshuLongVariantKey(name, color), cards)
+    const variantKey = getXiaohongshuLongVariantKey(name, color)
+    cached.longTemplateCards.delete(variantKey)
+    cached.longTemplateCards.set(variantKey, cards)
+    while (cached.longTemplateCards.size > MAX_LONG_TEMPLATE_VARIANTS) {
+      const oldestKey = cached.longTemplateCards.keys().next().value
+      if (oldestKey === undefined) break
+      cached.longTemplateCards.delete(oldestKey)
+    }
     cached.selectedLongTemplateName = name
     cached.selectedLongTemplateColor = normalizeColor(color)
   }

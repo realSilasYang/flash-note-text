@@ -5,7 +5,12 @@ let confettiLoader = null
 
 function loadConfetti () {
   if (!confettiLoader) {
-    confettiLoader = import('canvas-confetti').then(module => module.default || module)
+    confettiLoader = import('canvas-confetti')
+      .then(module => module.default || module)
+      .catch(error => {
+        confettiLoader = null
+        throw error
+      })
   }
   return confettiLoader
 }
@@ -36,6 +41,7 @@ function runConfetti (confetti, options) {
     })
   }
 
+  let lastEmitTime = 0
   const frame = () => {
     const frameTime = Date.now()
     if (frameTime > confettiEnd) {
@@ -43,40 +49,43 @@ function runConfetti (confetti, options) {
       return
     }
 
-    const shuffledColors = [...colors].sort(() => Math.random() - 0.5)
-    const common = {
-      particleCount: 2,
-      decay: 0.9,
-      colors: shuffledColors,
-      shapes: ['square', 'circle', rectangleShape],
-      scalar: 1,
-      ticks: 70,
-      ...(Number.isFinite(options.zIndex) ? { zIndex: options.zIndex } : {})
+    if (frameTime - lastEmitTime >= 15) {
+      lastEmitTime = frameTime
+      const shuffledColors = [...colors].sort(() => Math.random() - 0.5)
+      const common = {
+        particleCount: 2,
+        decay: 0.9,
+        colors: shuffledColors,
+        shapes: ['square', 'circle', rectangleShape],
+        scalar: 1,
+        ticks: 70,
+        ...(Number.isFinite(options.zIndex) ? { zIndex: options.zIndex } : {})
+      }
+
+      confetti({
+        ...common,
+        angle: 270,
+        spread: 360,
+        origin: { x: Math.random(), y: 0 },
+        startVelocity: Math.random() * 15
+      })
+
+      confetti({
+        ...common,
+        angle: 45,
+        spread: 60,
+        origin: { x: 0, y: 1 },
+        startVelocity: 20 + Math.random() * 20
+      })
+
+      confetti({
+        ...common,
+        angle: 135,
+        spread: 60,
+        origin: { x: 1, y: 1 },
+        startVelocity: 20 + Math.random() * 20
+      })
     }
-
-    confetti({
-      ...common,
-      angle: 270,
-      spread: 360,
-      origin: { x: Math.random(), y: 0 },
-      startVelocity: Math.random() * 15
-    })
-
-    confetti({
-      ...common,
-      angle: 45,
-      spread: 60,
-      origin: { x: 0, y: 1 },
-      startVelocity: 20 + Math.random() * 20
-    })
-
-    confetti({
-      ...common,
-      angle: 135,
-      spread: 60,
-      origin: { x: 1, y: 1 },
-      startVelocity: 20 + Math.random() * 20
-    })
 
     confettiFrame = requestAnimationFrame(frame)
   }

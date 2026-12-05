@@ -221,7 +221,7 @@ const CODE_IMAGE_THEMES = {
         stringExpression: "#00A67D",
         punctuation: "#fff",
         link: "#F22C3D",
-        number: " #e9950c",
+        number: "#e9950c",
         property: "#F22C3D",
         highlight: "rgba(255, 255, 255, 0.05)",
         highlightHover: "rgba(255, 255, 255, 0.03)",

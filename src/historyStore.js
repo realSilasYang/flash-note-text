@@ -358,7 +358,12 @@ export function mergeHistoryChanges (utools, history, docs) {
       order: Number.isFinite(Number(previous?.order)) ? Number(previous.order) : byId.size,
       title: doc.title
     }, doc.content, doc._rev)
-    byId.set(doc._id, metadata)
+    byId.set(
+      doc._id,
+      previous?._draft
+        ? { ...previous, ...(metadata.title ? { title: metadata.title } : {}), _rev: metadata._rev, _draft: true, _draftBase: metadata }
+        : metadata
+    )
   }
 
   deleteHistoryViewStates(utools, deletedIds)
@@ -523,6 +528,21 @@ export function renameHistoryEntry (utools, history, itemId, title) {
   const storedItem = item._draftBase || item
   const loaded = loadHistoryEntry(utools, storedItem)
   if (!loaded) throw new Error('历史记录不存在')
+  if (!normalizedTitle && !loaded.content.trim()) {
+    if (item._draft) {
+      removeDoc(utools, storedItem)
+      deleteHistoryViewState(utools, itemId)
+      const demoted = { ...item, _transient: true }
+      delete demoted.title
+      delete demoted._rev
+      delete demoted._draft
+      delete demoted._draftBase
+      const nextHistory = history.map(entry => entry._id === itemId ? demoted : entry)
+      const transient = nextHistory.filter(entry => entry._transient)
+      return sortHistory([...transient, ...saveHistoryIndex(utools, nextHistory)])
+    }
+    return deleteHistoryEntry(utools, history, itemId)
+  }
   const nextStoredItem = { ...storedItem, ...(normalizedTitle ? { title: normalizedTitle } : {}) }
   if (!normalizedTitle) delete nextStoredItem.title
   const result = assertResult(utools.db.put(bodyFromEntry(nextStoredItem, loaded.content, loaded._rev)), '重命名历史记录')

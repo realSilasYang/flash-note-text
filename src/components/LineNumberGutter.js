@@ -6,7 +6,17 @@ import { countLines } from '../textMetrics'
 
 const EDITOR_PADDING = 16
 const MAX_MEASURED_LINES = 2000
+const MAX_DOM_HEIGHT_CACHE_SIZE = 4096
 const OVERSCAN_PX = 160
+
+let sharedMeasureContext = null
+function getSharedMeasureContext () {
+  if (typeof document === 'undefined') return null
+  if (!sharedMeasureContext) {
+    sharedMeasureContext = document.createElement('canvas').getContext('2d')
+  }
+  return sharedMeasureContext
+}
 
 function findLineAtOffset (offsets, target) {
   let low = 0
@@ -26,6 +36,7 @@ function LineNumberGutter ({ contentFontFamily, currentLine, editorRef, scrollTo
   const isDark = theme.palette.mode === 'dark'
   const editorFontFamily = contentFontFamily || theme.typography.fontFamily
   const mirrorRef = useRef(null)
+  const domHeightCacheRef = useRef({ signature: '', values: new Map() })
   const heightCacheRef = useRef({ signature: '', values: new Map() })
   const [editorSize, setEditorSize] = useState({ width: 0, height: 0 })
   const [measuredHeights, setMeasuredHeights] = useState([])
@@ -36,8 +47,8 @@ function LineNumberGutter ({ contentFontFamily, currentLine, editorRef, scrollTo
   const shouldMeasure = wordWrap && lineCount <= MAX_MEASURED_LINES
   const contentWidth = Math.max(0, editorSize.width - EDITOR_PADDING * 2)
   const estimatedHeights = useMemo(() => {
-    if (!wordWrap || shouldMeasure || contentWidth <= 0 || typeof document === 'undefined') return []
-    const context = document.createElement('canvas').getContext('2d')
+    if (!wordWrap || shouldMeasure || contentWidth <= 0) return []
+    const context = getSharedMeasureContext()
     if (!context) return []
     context.font = `${fontSize}px ${editorFontFamily}`
     const usableWidth = Math.max(1, contentWidth)
@@ -102,23 +113,67 @@ function LineNumberGutter ({ contentFontFamily, currentLine, editorRef, scrollTo
   }, [editorRef])
 
   useLayoutEffect(() => {
-    if (!shouldMeasure || contentWidth <= 0 || !mirrorRef.current) {
-      setMeasuredHeights([])
+    const mirror = mirrorRef.current
+    if (!shouldMeasure || contentWidth <= 0 || !mirror) {
+      setMeasuredHeights(current => (current.length === 0 ? current : []))
       return
     }
 
-    const nextHeights = Array.from(mirrorRef.current.children, child => (
-      Math.max(lineHeight, child.getBoundingClientRect().height)
-    ))
+    const signature = `${contentWidth}:${fontSize}:${editorFontFamily}`
+    if (domHeightCacheRef.current.signature !== signature) {
+      domHeightCacheRef.current = { signature, values: new Map() }
+    }
+    const cache = domHeightCacheRef.current.values
+    if (!cache.has('')) cache.set('', lineHeight)
+
+    const uncached = []
+    const seenUncached = new Set()
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index]
+      if (!cache.has(line) && !seenUncached.has(line)) {
+        seenUncached.add(line)
+        uncached.push(line)
+      }
+    }
+
+    if (uncached.length > 0) {
+      const fragment = document.createDocumentFragment()
+      const minHeightCss = `${lineHeight}px`
+      for (let index = 0; index < uncached.length; index += 1) {
+        const probe = document.createElement('div')
+        probe.style.minHeight = minHeightCss
+        probe.style.whiteSpace = 'pre-wrap'
+        probe.style.overflowWrap = 'break-word'
+        probe.textContent = uncached[index] || '\u200b'
+        fragment.appendChild(probe)
+      }
+      mirror.replaceChildren(fragment)
+      const children = mirror.children
+      for (let index = 0; index < uncached.length; index += 1) {
+        const measured = Math.max(lineHeight, children[index].getBoundingClientRect().height)
+        cache.set(uncached[index], measured)
+      }
+      mirror.textContent = ''
+
+      if (cache.size > MAX_DOM_HEIGHT_CACHE_SIZE) {
+        const activeLines = new Set(lines)
+        activeLines.add('')
+        for (const key of cache.keys()) {
+          if (!activeLines.has(key)) cache.delete(key)
+        }
+      }
+    }
+
+    const nextHeights = lines.map(line => cache.get(line) ?? lineHeight)
     setMeasuredHeights(current => (
       current.length === nextHeights.length && current.every((height, index) => Math.abs(height - nextHeights[index]) < 0.5)
         ? current
         : nextHeights
     ))
-  }, [contentWidth, editorFontFamily, lineHeight, lines, shouldMeasure])
+  }, [contentWidth, editorFontFamily, fontSize, lineHeight, lines, shouldMeasure])
 
   useEffect(() => {
-    if (!wordWrap) setMeasuredHeights([])
+    if (!wordWrap) setMeasuredHeights(current => (current.length === 0 ? current : []))
   }, [wordWrap])
 
   const offsets = useMemo(() => {
@@ -139,6 +194,11 @@ function LineNumberGutter ({ contentFontFamily, currentLine, editorRef, scrollTo
     }
   }, [editorSize.height, lineCount, offsets, scrollTop])
 
+  const activeColor = isDark ? '#E2E2E2' : '#43341B'
+  const inactiveColor = isDark ? 'rgba(226, 226, 226, 0.42)' : 'rgba(67, 52, 27, 0.42)'
+  const gutterFontSize = Math.max(10, fontSize * 0.86)
+  const gutterLineHeight = `${lineHeight}px`
+
   const visibleLines = []
   for (let index = visibleRange.start; index <= visibleRange.end; index += 1) visibleLines.push(index)
 
@@ -156,34 +216,34 @@ function LineNumberGutter ({ contentFontFamily, currentLine, editorRef, scrollTo
         pointerEvents: 'none'
       }}
     >
-      {visibleLines.map(index => (
-        <Box
-          key={index}
-          component="span"
-          sx={{
-            position: 'absolute',
-            top: EDITOR_PADDING + offsets[index] - scrollTop,
-            right: 8,
-            height: lineHeight,
-            color: currentLine === index + 1
-              ? (isDark ? '#E2E2E2' : '#43341B')
-              : (isDark ? 'rgba(226, 226, 226, 0.42)' : 'rgba(67, 52, 27, 0.42)'),
-            fontFamily: 'Consolas, "SFMono-Regular", monospace',
-            fontSize: Math.max(10, fontSize * 0.86),
-            fontWeight: currentLine === index + 1 ? 600 : 400,
-            lineHeight: `${lineHeight}px`,
-            textAlign: 'right',
-            fontVariantNumeric: 'tabular-nums'
-          }}
-        >
-          {index + 1}
-        </Box>
-      ))}
+      {visibleLines.map(index => {
+        const isActive = currentLine === index + 1
+        return (
+          <span
+            key={index}
+            style={{
+              position: 'absolute',
+              top: EDITOR_PADDING + offsets[index] - scrollTop,
+              right: 8,
+              height: lineHeight,
+              color: isActive ? activeColor : inactiveColor,
+              fontFamily: 'Consolas, "SFMono-Regular", monospace',
+              fontSize: gutterFontSize,
+              fontWeight: isActive ? 600 : 400,
+              lineHeight: gutterLineHeight,
+              textAlign: 'right',
+              fontVariantNumeric: 'tabular-nums'
+            }}
+          >
+            {index + 1}
+          </span>
+        )
+      })}
 
       {shouldMeasure && (
-        <Box
+        <div
           ref={mirrorRef}
-          sx={{
+          style={{
             position: 'absolute',
             top: 0,
             left: 0,
@@ -195,17 +255,7 @@ function LineNumberGutter ({ contentFontFamily, currentLine, editorRef, scrollTo
             lineHeight: 1.6,
             tabSize: 8
           }}
-        >
-          {lines.map((line, index) => (
-            <Box
-              key={index}
-              component="div"
-              sx={{ minHeight: lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'break-word' }}
-            >
-              {line || '\u200b'}
-            </Box>
-          ))}
-        </Box>
+        />
       )}
     </Box>
   )

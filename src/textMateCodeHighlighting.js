@@ -75,6 +75,9 @@ export function getTextMateHighlighter () {
       themes: [darculaExtendedTheme],
       engine: createOnigurumaEngine(import('shiki/wasm')),
       warnings: false
+    }).catch(error => {
+      highlighterPromise = null
+      throw error
     })
   }
   return highlighterPromise
@@ -95,7 +98,10 @@ export async function loadTextMateCodeHighlighting (languageName) {
   if (!highlighter.getLoadedLanguages().includes(language)) {
     let loadPromise = languageLoadPromises.get(language)
     if (!loadPromise) {
-      loadPromise = highlighter.loadLanguage(bundledLanguages[language])
+      loadPromise = highlighter.loadLanguage(bundledLanguages[language]).catch(error => {
+        languageLoadPromises.delete(language)
+        throw error
+      })
       languageLoadPromises.set(language, loadPromise)
     }
     await loadPromise

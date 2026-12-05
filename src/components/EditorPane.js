@@ -7,7 +7,8 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined'
 import { EDITOR_FONT_SIZE, EDITOR_GUTTER_WIDTH, MAX_TEXT_LENGTH } from '../constants'
 import { calculateTextStats } from '../textStats'
 import { getEditorCurrentLine } from '../textMetrics'
-import { findScrollbarUnderPointer } from '../scrollbarPointer'
+import { findScrollbarUnderPointer, isPointerWithinScrollbar } from '../scrollbarPointer'
+import { resolveSafeExternalUrl } from '../externalLink'
 import EditorActionBar from './EditorActionBar.jsx'
 import LineNumberGutter from './LineNumberGutter'
 import StatusBar from './StatusBar'
@@ -149,7 +150,7 @@ function EditorPane ({
     const textArea = plainTextRef.current
     if (!textArea) return undefined
     let scheduledFrame = 0
-    let trackingFrame = 0
+    let pointerDragging = false
     const syncCaretPosition = () => {
       const nextLine = getEditorCurrentLine(textArea)
       setCurrentLine(current => current === nextLine ? current : nextLine)
@@ -158,45 +159,58 @@ function EditorPane ({
       window.cancelAnimationFrame(scheduledFrame)
       scheduledFrame = window.requestAnimationFrame(syncCaretPosition)
     }
-    const trackFocusedCaret = () => {
-      syncCaretPosition()
-      if (document.activeElement === textArea) {
-        trackingFrame = window.requestAnimationFrame(trackFocusedCaret)
-      }
+    const handlePointerMove = () => {
+      if (pointerDragging) scheduleCaretSync()
     }
-    const startCaretTracking = () => {
-      window.cancelAnimationFrame(trackingFrame)
-      syncCaretPosition()
-      trackingFrame = window.requestAnimationFrame(trackFocusedCaret)
+    const stopPointerDrag = () => {
+      if (!pointerDragging) return
+      pointerDragging = false
+      window.removeEventListener('pointermove', handlePointerMove)
+      window.removeEventListener('pointerup', stopPointerDrag)
+      window.removeEventListener('pointercancel', stopPointerDrag)
+      scheduleCaretSync()
     }
-    const stopCaretTracking = () => {
-      window.cancelAnimationFrame(trackingFrame)
+    const startPointerDrag = event => {
+      if (isPointerWithinScrollbar(textArea, event.clientX, event.clientY)) return
+      pointerDragging = true
+      scheduleCaretSync()
+      window.addEventListener('pointermove', handlePointerMove)
+      window.addEventListener('pointerup', stopPointerDrag)
+      window.addEventListener('pointercancel', stopPointerDrag)
+    }
+    const handleDocumentSelectionChange = () => {
+      if (document.activeElement === textArea) syncCaretPosition()
     }
     textArea.addEventListener('select', syncCaretPosition)
     textArea.addEventListener('selectionchange', syncCaretPosition)
     textArea.addEventListener('keyup', syncCaretPosition)
+    textArea.addEventListener('pointerdown', startPointerDrag)
     textArea.addEventListener('pointerup', syncCaretPosition)
     textArea.addEventListener('input', syncCaretPosition)
-    textArea.addEventListener('focus', startCaretTracking)
-    textArea.addEventListener('blur', stopCaretTracking)
+    textArea.addEventListener('focus', scheduleCaretSync)
     textArea.addEventListener('keydown', scheduleCaretSync)
-    document.addEventListener('selectionchange', syncCaretPosition)
+    document.addEventListener('selectionchange', handleDocumentSelectionChange)
     scheduleCaretSync()
-    if (document.activeElement === textArea) startCaretTracking()
     return () => {
       window.cancelAnimationFrame(scheduledFrame)
-      window.cancelAnimationFrame(trackingFrame)
+      stopPointerDrag()
       textArea.removeEventListener('select', syncCaretPosition)
       textArea.removeEventListener('selectionchange', syncCaretPosition)
       textArea.removeEventListener('keyup', syncCaretPosition)
+      textArea.removeEventListener('pointerdown', startPointerDrag)
       textArea.removeEventListener('pointerup', syncCaretPosition)
       textArea.removeEventListener('input', syncCaretPosition)
-      textArea.removeEventListener('focus', startCaretTracking)
-      textArea.removeEventListener('blur', stopCaretTracking)
+      textArea.removeEventListener('focus', scheduleCaretSync)
       textArea.removeEventListener('keydown', scheduleCaretSync)
-      document.removeEventListener('selectionchange', syncCaretPosition)
+      document.removeEventListener('selectionchange', handleDocumentSelectionChange)
     }
   }, [editorMode])
+
+  useEffect(() => {
+    if (editorMode !== 'text' || !plainTextRef.current) return
+    const nextLine = getEditorCurrentLine(plainTextRef.current)
+    setCurrentLine(current => current === nextLine ? current : nextLine)
+  }, [editorMode, text])
 
   useEffect(() => setEditorScrollTop(0), [editorMode])
 
@@ -217,6 +231,20 @@ function EditorPane ({
           role="region"
           aria-label={t(language, 'editor.historyPreview')}
           onPointerDown={event => {
+            const previewEl = event.currentTarget
+            const previewRect = previewEl.getBoundingClientRect()
+            const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement
+            if (
+              (previewEl.offsetWidth > previewEl.clientWidth && event.clientX >= previewRect.left + previewEl.clientWidth - 1) ||
+              (previewEl.offsetHeight > previewEl.clientHeight && event.clientY >= previewRect.top + previewEl.clientHeight - 1) ||
+              findScrollbarUnderPointer(previewEl, target, event.clientX, event.clientY)
+            ) {
+              return
+            }
+            const anchor = target?.closest?.('a[href]')
+            if (anchor && previewEl.contains(anchor) && resolveSafeExternalUrl(anchor.getAttribute('href'))) {
+              return
+            }
             event.preventDefault()
             onPreviewDismiss?.()
             requestAnimationFrame(() => textAreaRef.current?.focus())
@@ -246,7 +274,7 @@ function EditorPane ({
             </Box>
           ) : null}
           {preview.editorMode === 'markdown' ? (
-            <Suspense fallback={<CodeLoading embedded language={language} />}>
+            <Suspense fallback={<MarkdownLoading embedded language={language} />}>
               <MarkdownEditor
                 embedded
                 language={language}
@@ -259,7 +287,7 @@ function EditorPane ({
               />
             </Suspense>
           ) : preview.editorMode === 'code' ? (
-            <Suspense fallback={<MarkdownLoading embedded language={language} />}>
+            <Suspense fallback={<CodeLoading embedded language={language} />}>
               <CodeEditor
                 codeLanguage={effectiveCodeLanguage}
                 contentFontFamily={contentFontFamily}
@@ -277,7 +305,7 @@ function EditorPane ({
           )}
         </Box>
       ) : editorMode === 'markdown' ? (
-        <Suspense fallback={<CodeLoading language={language} />}>
+        <Suspense fallback={<MarkdownLoading language={language} />}>
           <MarkdownEditor
             ref={textAreaRef}
             language={language}
@@ -298,7 +326,7 @@ function EditorPane ({
           />
         </Suspense>
       ) : editorMode === 'code' ? (
-        <Suspense fallback={<MarkdownLoading language={language} />}>
+        <Suspense fallback={<CodeLoading language={language} />}>
           <CodeEditor
             ref={textAreaRef}
             codeLanguage={effectiveCodeLanguage}

@@ -13,12 +13,13 @@ export function findLiteralMatches (text, searchText) {
 }
 
 export function replaceLiteralMatches (text, searchText, replacement) {
-  const matches = findLiteralMatches(text, searchText)
-  if (matches.length === 0) return { text, count: 0 }
+  if (!text || !searchText) return { text, count: 0 }
 
+  let count = 0
   const regex = new RegExp(escapeRegExp(searchText), 'giu')
-  return {
-    text: text.replace(regex, () => replacement),
-    count: matches.length
-  }
+  const nextText = text.replace(regex, () => {
+    count += 1
+    return replacement
+  })
+  return count === 0 ? { text, count: 0 } : { text: nextText, count }
 }

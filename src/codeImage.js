@@ -67,7 +67,10 @@ async function getScreenshotHighlighter (languageName, themeId) {
   if (language && !highlighter.getLoadedLanguages().includes(language)) {
     let loading = screenshotLanguageLoads.get(language)
     if (!loading) {
-      loading = highlighter.loadLanguage(bundledLanguages[language])
+      loading = highlighter.loadLanguage(bundledLanguages[language]).catch(error => {
+        screenshotLanguageLoads.delete(language)
+        throw error
+      })
       screenshotLanguageLoads.set(language, loading)
     }
     await loading
@@ -96,7 +99,7 @@ const FORMATTERS = Object.freeze({
   Markdown: { plugin: () => import('prettier/plugins/markdown'), parser: 'markdown' },
   HTML: { plugin: () => import('prettier/plugins/html'), parser: 'html' },
   CSS: { plugin: () => import('prettier/plugins/postcss'), parser: 'css' },
-  SCSS: { plugin: () => import('prettier/plugins/postcss'), parser: 'css' },
+  SCSS: { plugin: () => import('prettier/plugins/postcss'), parser: 'scss' },
   YAML: { plugin: () => import('prettier/plugins/yaml'), parser: 'yaml' }
 })
 

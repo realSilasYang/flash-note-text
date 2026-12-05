@@ -11,6 +11,21 @@ function parseStoredValue (value) {
   }
 }
 
+function normalizeStoredFile (file) {
+  if (!file || typeof file !== 'object' || Array.isArray(file)) return null
+  const maxLineEndingMapLength = Math.ceil(MAX_TEXT_LENGTH / 3) + 16
+  return {
+    ...(typeof file.path === 'string' ? { path: file.path } : {}),
+    ...(typeof file.name === 'string' ? { name: file.name } : {}),
+    ...(typeof file.encoding === 'string' ? { encoding: file.encoding } : {}),
+    ...(typeof file.lineEnding === 'string' ? { lineEnding: file.lineEnding } : {}),
+    ...(typeof file.dominantLineEnding === 'string' ? { dominantLineEnding: file.dominantLineEnding } : {}),
+    ...(typeof file.lineEndingMap === 'string' && file.lineEndingMap.length <= maxLineEndingMapLength && /^[0-9a-z]+:[A-Za-z0-9_-]*$/.test(file.lineEndingMap)
+      ? { lineEndingMap: file.lineEndingMap }
+      : {})
+  }
+}
+
 export function normalizeDraft (value) {
   const parsed = parseStoredValue(value)
   if (!parsed || typeof parsed.content !== 'string' || parsed.content.length > MAX_TEXT_LENGTH || !['text', 'markdown', 'code'].includes(parsed.editorMode)) return null
@@ -25,19 +40,7 @@ export function normalizeDraft (value) {
   const selectionEnd = Number.isFinite(Number(parsed.selectionEnd))
     ? Math.max(selectionStart, Math.floor(Number(parsed.selectionEnd)))
     : selectionStart
-  const maxLineEndingMapLength = Math.ceil(MAX_TEXT_LENGTH / 3) + 16
-  const file = parsed.file && typeof parsed.file === 'object'
-    ? {
-        ...(typeof parsed.file.path === 'string' ? { path: parsed.file.path } : {}),
-        ...(typeof parsed.file.name === 'string' ? { name: parsed.file.name } : {}),
-        ...(typeof parsed.file.encoding === 'string' ? { encoding: parsed.file.encoding } : {}),
-        ...(typeof parsed.file.lineEnding === 'string' ? { lineEnding: parsed.file.lineEnding } : {}),
-        ...(typeof parsed.file.dominantLineEnding === 'string' ? { dominantLineEnding: parsed.file.dominantLineEnding } : {}),
-        ...(typeof parsed.file.lineEndingMap === 'string' && parsed.file.lineEndingMap.length <= maxLineEndingMapLength && /^[0-9a-z]+:[A-Za-z0-9_-]*$/.test(parsed.file.lineEndingMap)
-          ? { lineEndingMap: parsed.file.lineEndingMap }
-          : {})
-      }
-    : null
+  const file = normalizeStoredFile(parsed.file)
   return {
     historyId,
     content: parsed.content,
@@ -142,6 +145,7 @@ function normalizeExitSession (value) {
   const selectionEnd = Number.isFinite(Number(parsed.selectionEnd))
     ? Math.max(selectionStart, Math.floor(Number(parsed.selectionEnd)))
     : selectionStart
+  const file = normalizeStoredFile(parsed.file)
   return {
     historyId: parsed.historyId,
     transient,
@@ -152,7 +156,7 @@ function normalizeExitSession (value) {
     selectionEnd,
     scrollTop: Number.isFinite(Number(parsed.scrollTop)) ? Math.max(0, Number(parsed.scrollTop)) : 0,
     scrollLeft: Number.isFinite(Number(parsed.scrollLeft)) ? Math.max(0, Number(parsed.scrollLeft)) : 0,
-    ...(parsed.file && typeof parsed.file === 'object' ? { file: parsed.file } : {})
+    ...(file ? { file } : {})
   }
 }
 

@@ -52,6 +52,8 @@ import {
   MARKDOWN_SHORTCUT_ACTIONS
 } from '../markdownShortcuts'
 import { getEditingShortcutAction } from '../shortcut'
+import { openExternalUrl, resolveSafeExternalUrl } from '../externalLink'
+import { findScrollbarUnderPointer } from '../scrollbarPointer'
 
 const crepeFeaturesCtx = createSlice([], 'FeaturesCtx')
 const COPY_FEEDBACK_DURATION = 1200
@@ -900,19 +902,23 @@ function decorateCodeBlockControls (wrapper, labels) {
   wrapper.querySelectorAll('.milkdown-code-block').forEach(block => {
     const copyButton = block.querySelector('.copy-button')
     if (copyButton) {
-      copyButton.setAttribute('aria-label', labels.copy)
-      copyButton.setAttribute('title', labels.copy)
-      copyButton.dataset.feedback = labels.copied
+      if (copyButton.dataset.copied !== 'true') {
+        if (copyButton.getAttribute('aria-label') !== labels.copy) copyButton.setAttribute('aria-label', labels.copy)
+        if (copyButton.getAttribute('title') !== labels.copy) copyButton.setAttribute('title', labels.copy)
+      }
+      if (copyButton.dataset.feedback !== labels.copied) copyButton.dataset.feedback = labels.copied
     }
 
     const languageButton = block.querySelector('.language-button')
     if (languageButton) {
-      languageButton.setAttribute('aria-label', labels.language)
-      languageButton.setAttribute('title', labels.language)
+      if (languageButton.getAttribute('aria-label') !== labels.language) languageButton.setAttribute('aria-label', labels.language)
+      if (languageButton.getAttribute('title') !== labels.language) languageButton.setAttribute('title', labels.language)
     }
 
     const searchInput = block.querySelector('.search-input')
-    if (searchInput) searchInput.setAttribute('aria-label', labels.search)
+    if (searchInput && searchInput.getAttribute('aria-label') !== labels.search) {
+      searchInput.setAttribute('aria-label', labels.search)
+    }
   })
 }
 
@@ -979,16 +985,16 @@ function createSourcePositionMap (doc, source) {
   return { visible, offsets, sourceLength: sourceText.length }
 }
 
-function documentPositionToSourceOffset (doc, source, position) {
-  const map = createSourcePositionMap(doc, source)
+function documentPositionToSourceOffset (doc, source, position, precomputedMap = null) {
+  const map = precomputedMap || createSourcePositionMap(doc, source)
   const bounded = Math.max(0, Math.min(Number(position) || 0, doc.content.size))
   const visibleOffset = doc.textBetween(0, bounded, '\n', '\ufffc').length
   if (visibleOffset >= map.visible.length) return map.sourceLength
   return Math.max(0, Math.min(map.sourceLength, map.offsets[visibleOffset] ?? map.sourceLength))
 }
 
-function sourceOffsetToDocumentPosition (doc, source, sourceOffset) {
-  const map = createSourcePositionMap(doc, source)
+function sourceOffsetToDocumentPosition (doc, source, sourceOffset, precomputedMap = null) {
+  const map = precomputedMap || createSourcePositionMap(doc, source)
   const target = Math.max(0, Math.min(Number(sourceOffset) || 0, map.sourceLength))
   let visibleOffset = map.offsets.findIndex(offset => offset >= target)
   if (visibleOffset < 0) visibleOffset = map.visible.length
@@ -1019,14 +1025,15 @@ function collectTextBlocks (doc) {
   return blocks
 }
 
-function focusDocumentAtPoint (view, position, fallbackToStart) {
+function focusDocumentAtPoint (view, position, fallbackToStart, shouldScroll = true) {
   if (!view) return
   const selection = position
     ? TextSelection.near(view.state.doc.resolve(position.pos), 1)
     : fallbackToStart
       ? TextSelection.atStart(view.state.doc)
       : TextSelection.atEnd(view.state.doc)
-  view.dispatch(view.state.tr.setSelection(selection).scrollIntoView())
+  const transaction = view.state.tr.setSelection(selection)
+  view.dispatch(shouldScroll ? transaction.scrollIntoView() : transaction)
   view.focus()
 }
 
@@ -1680,6 +1687,7 @@ function MilkdownEditorInner ({ embedded = false, language, maxLength, onChange,
   const wrapperRef = useRef(null)
   const mountedRef = useRef(false)
   const externalUpdateRef = useRef(null)
+  const linkPressPointRef = useRef(null)
   const onChangeRef = useRef(onChange)
   const onCopyAllRef = useRef(onCopyAll)
   const onReadyRef = useRef(onReady)
@@ -1762,6 +1770,18 @@ function MilkdownEditorInner ({ embedded = false, language, maxLength, onChange,
         }
       }
     }))
+    const externalLinkClickPlugin = $prose(() => new Plugin({
+      props: {
+        handleClick: (view, _pos, event) => {
+          if (event.button !== 0) return false
+          if (!readOnly && !event.ctrlKey && !event.metaKey) return false
+          const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement
+          const anchor = target?.closest?.('a[href]')
+          if (!anchor || !view.dom.contains(anchor)) return false
+          return Boolean(resolveSafeExternalUrl(anchor.getAttribute('href')))
+        }
+      }
+    }))
     let editor
     const syntaxShortcutPlugin = $prose(() => new Plugin({
       props: {
@@ -1812,6 +1832,7 @@ function MilkdownEditorInner ({ embedded = false, language, maxLength, onChange,
       .use(restoreHiddenListItemMarkers)
       .use(hiddenListMarkerDecorations)
       .use(copyAllOnEmptySelection)
+      .use(externalLinkClickPlugin)
       .use(immediateMarkdownListener)
     codeMirror(editor, {
       languages,
@@ -1846,24 +1867,126 @@ function MilkdownEditorInner ({ embedded = false, language, maxLength, onChange,
     if (!wrapper) return undefined
     const decorate = () => decorateCodeBlockControls(wrapper, codeLabels)
     decorate()
-    const observer = new MutationObserver(decorate)
+    const observer = new MutationObserver(mutations => {
+      const hasRelevantAddition = mutations.some(mutation => (
+        Array.from(mutation.addedNodes).some(node => (
+          node.nodeType === 1 && (
+            node.classList?.contains('milkdown-code-block') ||
+            node.classList?.contains('tools') ||
+            node.classList?.contains('language-picker') ||
+            node.querySelector?.('.milkdown-code-block, .copy-button, .language-button, .search-input')
+          )
+        ))
+      ))
+      if (hasRelevantAddition) decorate()
+    })
     observer.observe(wrapper, { childList: true, subtree: true })
     return () => observer.disconnect()
   }, [codeLabels, instance])
 
   const onMouseDown = event => {
-    if (readOnly) return
-    const view = instance.get()?.action(ctx => ctx.get(editorViewCtx))
-    const editorDom = getEditorDom(wrapperRef.current)
-    if (!view || !editorDom) return
+    const wrapper = wrapperRef.current
+    const eventTarget = event.target?.nodeType === 1 ? event.target : event.target?.parentElement
+    const previewAnchor = eventTarget?.closest?.('.milkdown-link-preview a[href]')
+    if (wrapper && previewAnchor && wrapper.contains(previewAnchor)) {
+      if (event.button === 0 || event.button === 1) event.preventDefault()
+      linkPressPointRef.current = null
+      return
+    }
 
-    const position = view.posAtCoords({ left: event.clientX, top: event.clientY })
-    const clickedEditorSurface = event.target === editorDom || !editorDom.contains(event.target)
-    if (!clickedEditorSurface && position) return
+    const editorAnchor = eventTarget?.closest?.('.ProseMirror a[href]')
+    if (wrapper && editorAnchor && wrapper.contains(editorAnchor) && (event.button === 0 || event.button === 1)) {
+      // 阻止中键点击链接时浏览器进入全局自动滚动拖拽模式。
+      if (event.button === 1 && resolveSafeExternalUrl(editorAnchor.getAttribute('href'))) event.preventDefault()
+      linkPressPointRef.current = { anchor: editorAnchor, x: event.clientX, y: event.clientY }
+    } else {
+      linkPressPointRef.current = null
+    }
+
+    if (readOnly || event.button !== 0) return
+    const view = instance.get()?.action(ctx => ctx.get(editorViewCtx))
+    const editorDom = view?.dom || getEditorDom(wrapper)
+    if (!wrapper || !view || !editorDom) return
+
+    const wrapperRect = wrapper.getBoundingClientRect()
+    if (
+      (wrapper.offsetWidth > wrapper.clientWidth && event.clientX >= wrapperRect.left + wrapper.clientWidth - 1) ||
+      (wrapper.offsetHeight > wrapper.clientHeight && event.clientY >= wrapperRect.top + wrapper.clientHeight - 1) ||
+      findScrollbarUnderPointer(wrapper, eventTarget, event.clientX, event.clientY)
+    ) {
+      return
+    }
+
+    const clickedEditorSurface = Boolean(eventTarget?.contains?.(editorDom))
+    if (!clickedEditorSurface) return
+
+    const firstBlockRect = editorDom.firstElementChild?.getBoundingClientRect?.()
+    const lastBlockRect = editorDom.lastElementChild?.getBoundingClientRect?.()
+    const visibleInViewport = event.clientY >= wrapperRect.top + 8 && event.clientY <= wrapperRect.top + wrapper.clientHeight - 8
+
+    if (firstBlockRect && event.clientY < firstBlockRect.top) {
+      event.preventDefault()
+      focusDocumentAtPoint(view, null, true, !visibleInViewport)
+      return
+    }
+    if (lastBlockRect && event.clientY > lastBlockRect.bottom) {
+      event.preventDefault()
+      focusDocumentAtPoint(view, null, false, !visibleInViewport)
+      return
+    }
+
+    if (eventTarget === editorDom) return
+
+    const editorRect = editorDom.getBoundingClientRect()
+    let position = view.posAtCoords({ left: event.clientX, top: event.clientY })
+    if (!position && event.clientY >= editorRect.top && event.clientY <= editorRect.bottom) {
+      const contentLeft = Math.min(editorRect.right - 2, editorRect.left + EDITOR_GUTTER_WIDTH + 4)
+      const clampedX = Math.max(contentLeft, Math.min(editorRect.right - 4, event.clientX))
+      position = view.posAtCoords({ left: clampedX, top: event.clientY }) ||
+        view.posAtCoords({ left: clampedX, top: Math.max(editorRect.top + 1, event.clientY - 8) }) ||
+        view.posAtCoords({ left: clampedX, top: Math.min(editorRect.bottom - 1, event.clientY + 8) })
+    }
 
     event.preventDefault()
-    const editorRect = editorDom.getBoundingClientRect()
-    focusDocumentAtPoint(view, position, event.clientY <= editorRect.top)
+    if (!position) {
+      if (!firstBlockRect) focusDocumentAtPoint(view, null, true, false)
+      else view.focus()
+      return
+    }
+    focusDocumentAtPoint(view, position, false, !visibleInViewport)
+  }
+
+  const handleLinkClick = event => {
+    const expectedButton = event.type === 'auxclick' ? 1 : 0
+    if (event.button !== expectedButton) return
+    const wrapper = wrapperRef.current
+    const eventTarget = event.target?.nodeType === 1 ? event.target : event.target?.parentElement
+    const anchor = eventTarget?.closest?.('a[href]')
+    if (!wrapper || !anchor || !wrapper.contains(anchor) || anchor.closest('.milkdown-link-edit')) {
+      linkPressPointRef.current = null
+      return
+    }
+
+    const inPreviewTooltip = Boolean(anchor.closest('.milkdown-link-preview'))
+    const pressPoint = linkPressPointRef.current
+    linkPressPointRef.current = null
+
+    if (!inPreviewTooltip) {
+      if (!anchor.closest('.ProseMirror')) return
+      if (!readOnly && event.type !== 'auxclick' && !event.ctrlKey && !event.metaKey) return
+      if (pressPoint && pressPoint.anchor === anchor && Math.hypot(event.clientX - pressPoint.x, event.clientY - pressPoint.y) > 5) {
+        return
+      }
+    }
+
+    const externalUrl = resolveSafeExternalUrl(anchor.getAttribute('href'))
+    if (inPreviewTooltip || externalUrl) {
+      event.preventDefault()
+    }
+    if (externalUrl) {
+      event.stopPropagation()
+      openExternalUrl(externalUrl)
+    }
   }
 
   const handleKeyDown = event => {
@@ -1913,7 +2036,11 @@ function MilkdownEditorInner ({ embedded = false, language, maxLength, onChange,
       return Boolean(getEditorDom(wrapperRef.current))
     },
     contains: node => Boolean(node && wrapperRef.current?.contains(node)),
-    focus: () => getEditorDom(wrapperRef.current)?.focus(),
+    focus: () => {
+      const view = instance.get()?.action(ctx => ctx.get(editorViewCtx))
+      if (view) view.focus()
+      else getEditorDom(wrapperRef.current)?.focus({ preventScroll: true })
+    },
     get scrollTop () {
       return wrapperRef.current?.scrollTop ?? 0
     },
@@ -1955,17 +2082,24 @@ function MilkdownEditorInner ({ embedded = false, language, maxLength, onChange,
     getSourceSelection: () => {
       const view = instance.get()?.action(ctx => ctx.get(editorViewCtx))
       if (!view) return null
-      return {
-        selectionStart: documentPositionToSourceOffset(view.state.doc, textRef.current, view.state.selection.from),
-        selectionEnd: documentPositionToSourceOffset(view.state.doc, textRef.current, view.state.selection.to)
-      }
+      const { doc, selection } = view.state
+      const map = createSourcePositionMap(doc, textRef.current)
+      const selectionStart = documentPositionToSourceOffset(doc, textRef.current, selection.from, map)
+      const selectionEnd = selection.from === selection.to
+        ? selectionStart
+        : documentPositionToSourceOffset(doc, textRef.current, selection.to, map)
+      return { selectionStart, selectionEnd }
     },
     setSourceSelectionRange: (start, end) => {
       const view = instance.get()?.action(ctx => ctx.get(editorViewCtx))
       if (!view) return
-      const from = sourceOffsetToDocumentPosition(view.state.doc, textRef.current, start)
-      const to = Math.max(from, sourceOffsetToDocumentPosition(view.state.doc, textRef.current, end))
-      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)).scrollIntoView())
+      const { doc } = view.state
+      const map = createSourcePositionMap(doc, textRef.current)
+      const from = sourceOffsetToDocumentPosition(doc, textRef.current, start, map)
+      const to = end === start
+        ? from
+        : Math.max(from, sourceOffsetToDocumentPosition(doc, textRef.current, end, map))
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, from, to)).scrollIntoView())
       view.focus()
     },
     setSelectionRange: (start, end) => {
@@ -2052,6 +2186,8 @@ function MilkdownEditorInner ({ embedded = false, language, maxLength, onChange,
       ref={setWrapperRef}
       component="div"
       data-read-only={readOnly ? 'true' : 'false'}
+      onAuxClick={handleLinkClick}
+      onClick={handleLinkClick}
       onCompositionEnd={onCompositionEnd}
       onCompositionStart={onCompositionStart}
       onKeyDownCapture={handleKeyDownCapture}
@@ -2394,6 +2530,7 @@ function MilkdownEditorInner ({ embedded = false, language, maxLength, onChange,
           '& input': { color: 'inherit', fontSize: '13px', lineHeight: 1.4 }
         },
         '& a': { color: 'primary.main', textDecoration: 'underline' },
+        '&[data-read-only="true"] .ProseMirror a[href]': { cursor: 'pointer' },
         '& table': { borderCollapse: 'collapse', width: '100%' },
         '& th, & td': { border: '1px solid', borderColor: 'divider', px: 1, py: 0.5, textAlign: 'left' },
         '& img': { maxWidth: '100%', height: 'auto' }

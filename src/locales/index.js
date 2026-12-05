@@ -105,6 +105,23 @@ export function resolveLocale (preference = 'auto', systemLanguage) {
   return Object.prototype.hasOwnProperty.call(locales, base) ? base : 'zh-CN'
 }
 
+const localeValueCache = new Map()
+
+function readCachedValue (localeCode, key) {
+  let cache = localeValueCache.get(localeCode)
+  if (!cache) {
+    cache = new Map()
+    localeValueCache.set(localeCode, cache)
+  }
+  if (cache.has(key)) return cache.get(key)
+  let value = readValue(locales[localeCode], key)
+  if (value === undefined && localeCode !== 'zh-CN') {
+    value = readValue(locales['zh-CN'], key)
+  }
+  cache.set(key, value)
+  return value
+}
+
 function readValue (source, key) {
   return key.split('.').reduce((value, part) => (
     value && typeof value === 'object' && part in value ? value[part] : undefined
@@ -125,11 +142,11 @@ function resolvePlural (value, locale, params) {
 }
 
 export function t (language, key, params = {}) {
-  const locale = resolveLocale(language)
-  let value = readValue(locales[locale], key)
-  if (value === undefined) value = readValue(locales['zh-CN'], key)
+  const locale = Object.prototype.hasOwnProperty.call(locales, language) ? language : resolveLocale(language)
+  let value = readCachedValue(locale, key)
   value = resolvePlural(value, locale, params)
   if (typeof value !== 'string') return key
+  if (!value.includes('{')) return value
   return value.replace(/\{(\w+)\}/g, (match, name) => (
     Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match
   ))

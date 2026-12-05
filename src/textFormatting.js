@@ -42,26 +42,44 @@ function normalizeLineBreaks (text) {
 }
 
 function isMarkCharacter (character) {
-  return Boolean(character) && MARK_CHARACTER.test(character)
+  if (!character) return false
+  const code = character.charCodeAt(0)
+  if (code < 0x0300) return false
+  return MARK_CHARACTER.test(character)
 }
 
 function isCjkCharacter (character) {
-  return Boolean(character) && CJK_CHARACTER.test(character) && WORD_CHARACTER.test(character)
+  if (!character) return false
+  const code = character.charCodeAt(0)
+  if (code < 0x1100) return false
+  if (code >= 0x4e00 && code <= 0x9fff) return true
+  return CJK_CHARACTER.test(character) && WORD_CHARACTER.test(character)
 }
 
 function isLatinOrNumberCharacter (character) {
-  return Boolean(character) &&
-    (LATIN_OR_NUMBER.test(character) || MATHEMATICAL_LATIN.test(character)) &&
+  if (!character) return false
+  const code = character.charCodeAt(0)
+  if ((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)) return true
+  if (code < 128 || (code >= 0x4e00 && code <= 0x9fff)) return false
+  return (LATIN_OR_NUMBER.test(character) || MATHEMATICAL_LATIN.test(character)) &&
     WORD_CHARACTER.test(character) &&
     !isCjkCharacter(character)
 }
 
 function isLatinCharacter (character) {
-  return Boolean(character) && LATIN_CHARACTER.test(character) && WORD_CHARACTER.test(character)
+  if (!character) return false
+  const code = character.charCodeAt(0)
+  if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) return true
+  if (code < 128 || (code >= 0x4e00 && code <= 0x9fff)) return false
+  return LATIN_CHARACTER.test(character) && WORD_CHARACTER.test(character)
 }
 
 function isWordCharacter (character) {
-  return Boolean(character) && WORD_CHARACTER.test(character)
+  if (!character) return false
+  const code = character.charCodeAt(0)
+  if ((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 0x4e00 && code <= 0x9fff)) return true
+  if (code < 128) return false
+  return WORD_CHARACTER.test(character)
 }
 
 function isSpaceSeparatedCharacter (character) {
@@ -531,12 +549,20 @@ function replaceStraightQuotes (text) {
 }
 
 function findCodeSpanEnd (text, start) {
-  if (text[start] !== '`') return -1
+  if (text[start] !== '`' || (start > 0 && text[start - 1] === '`')) return -1
   let markerEnd = start
   while (text[markerEnd] === '`') markerEnd += 1
-  const marker = text.slice(start, markerEnd)
-  const closing = text.indexOf(marker, markerEnd)
-  return closing < 0 ? -1 : closing + marker.length
+  const markerLength = markerEnd - start
+  let searchIndex = markerEnd
+  while (searchIndex < text.length) {
+    const nextTick = text.indexOf('`', searchIndex)
+    if (nextTick < 0) return -1
+    let tickEnd = nextTick
+    while (text[tickEnd] === '`') tickEnd += 1
+    if (tickEnd - nextTick === markerLength) return tickEnd
+    searchIndex = tickEnd
+  }
+  return -1
 }
 
 function findFencedCodeBlockEnd (text, start) {
@@ -628,19 +654,101 @@ function findProtectedMarkdownEnd (text, start, options = {}) {
   return -1
 }
 
-function findUrlLikeEnd (text, start) {
-  if (start > 0 && /[\p{Letter}\p{Number}._%+-]/u.test(text[start - 1])) return -1
-  if (!/[\p{Letter}\p{Number}]/u.test(text[start] || '')) return -1
-  const pattern = /(?:(?:[a-z][a-z0-9+.-]*:\/\/|mailto:)[^\s<>"']+|[^\s<>"'@]+@[^\s<>"'@]+\.[^\s<>"'@]+)/iuy
-  pattern.lastIndex = start
-  const match = pattern.exec(text)
-  return match ? pattern.lastIndex : -1
+const URL_LIKE_PATTERN = /(?:(?:[a-z][a-z0-9+.-]*:\/\/|mailto:)[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/iuy
+const URL_BOUNDARY_PATTERN = /[\s<>"']/g
+
+function trimTrailingUrlPunctuation (url) {
+  let end = url.length
+  while (end > 0) {
+    const ch = url[end - 1]
+    if (ch === '.' || ch === ',' || ch === '!' || ch === '?' || ch === ';' || ch === ':') {
+      end -= 1
+      continue
+    }
+    if (ch === ')') {
+      let opens = 0
+      let closes = 0
+      for (let i = 0; i < end; i += 1) {
+        if (url[i] === '(') opens += 1
+        else if (url[i] === ')') closes += 1
+      }
+      if (closes > opens) {
+        end -= 1
+        continue
+      }
+    }
+    if (ch === ']') {
+      let opens = 0
+      let closes = 0
+      for (let i = 0; i < end; i += 1) {
+        if (url[i] === '[') opens += 1
+        else if (url[i] === ']') closes += 1
+      }
+      if (closes > opens) {
+        end -= 1
+        continue
+      }
+    }
+    if (ch === '}') {
+      end -= 1
+      continue
+    }
+    break
+  }
+  return end
+}
+
+function isAsciiUrlTokenChar (character) {
+  if (!character) return false
+  const code = character.charCodeAt(0)
+  return (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 46 || code === 95 || code === 37 || code === 43 || code === 45
+}
+
+function isAsciiAlphaNumeric (character) {
+  if (!character) return false
+  const code = character.charCodeAt(0)
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
+}
+
+function findUrlLikeEnd (text, start, scanState = null) {
+  if (!isAsciiAlphaNumeric(text[start])) return -1
+  if (start > 0 && isAsciiUrlTokenChar(text[start - 1])) return -1
+  if (scanState && start < scanState.noUrlUntil) return -1
+  if (scanState) {
+    if (scanState.nextSpecial < start) {
+      const nextColon = text.indexOf(':', start)
+      const nextAt = text.indexOf('@', start)
+      scanState.nextSpecial = nextColon < 0 ? nextAt : nextAt < 0 ? nextColon : Math.min(nextColon, nextAt)
+    }
+    if (scanState.nextSpecial < 0) {
+      scanState.noUrlUntil = text.length
+      return -1
+    }
+    if (scanState.nextBoundary < start) {
+      URL_BOUNDARY_PATTERN.lastIndex = start
+      const boundaryMatch = URL_BOUNDARY_PATTERN.exec(text)
+      scanState.nextBoundary = boundaryMatch ? boundaryMatch.index : text.length
+    }
+    if (scanState.nextBoundary < scanState.nextSpecial) {
+      scanState.noUrlUntil = scanState.nextBoundary + 1
+      return -1
+    }
+  }
+  URL_LIKE_PATTERN.lastIndex = start
+  const match = URL_LIKE_PATTERN.exec(text)
+  if (!match) return -1
+  const trimmedLength = trimTrailingUrlPunctuation(match[0])
+  return trimmedLength > 0 ? start + trimmedLength : -1
 }
 
 function transformOutsideProtectedSegments (text, transform, options = {}) {
   let result = ''
   let plainStart = 0
   let index = 0
+  const urlScanState = { noUrlUntil: 0, nextSpecial: -1, nextBoundary: -1 }
   while (index < text.length) {
     const protectedEnd = Math.max(
       options.protectFencedCode ? findFencedCodeBlockEnd(text, index) : -1,
@@ -648,7 +756,7 @@ function transformOutsideProtectedSegments (text, transform, options = {}) {
       findCodeSpanEnd(text, index),
       findHtmlLikeEnd(text, index),
       findProtectedMarkdownEnd(text, index, options),
-      findUrlLikeEnd(text, index)
+      findUrlLikeEnd(text, index, urlScanState)
     )
     if (protectedEnd <= index) {
       index += 1

@@ -1,9 +1,9 @@
 const MODIFIER_KEYS = new Set(['Alt', 'Control', 'Meta', 'Shift'])
 const FUNCTION_KEY_PATTERN = /^F(?:[1-9]|1[0-2])$/
 const RESERVED_COMMAND_KEYS = new Set([
-  '/', '0', '[', ']', 'A', 'B', 'Backspace', 'C', 'Delete', 'Down', 'End',
-  'Enter', 'Equals', 'F', 'G', 'H', 'Home', 'I', 'K', 'Left', 'M', 'Minus',
-  'O', 'Plus', 'Q', 'Right', 'S', 'Up', 'V', 'X', 'Y', 'Z'
+  '/', '0', '[', '\\', ']', '`', '~', 'A', 'B', 'Backspace', 'C', 'D', 'Delete',
+  'Down', 'End', 'Enter', 'Equals', 'F', 'G', 'H', 'Home', 'I', 'K', 'Left',
+  'M', 'Minus', 'N', 'O', 'Plus', 'Q', 'Right', 'S', 'U', 'Up', 'V', 'X', 'Y', 'Z'
 ])
 const NATIVE_TEXT_COMMAND_KEYS = new Set([
   'a', 'backspace', 'c', 'delete', 'end', 'home', 'v', 'x', 'y', 'z',
@@ -142,6 +142,7 @@ export function getEditingShortcutAction (event) {
 export function isReservedEditorShortcut (shortcut) {
   const parsed = parseShortcut(shortcut)
   if (!parsed) return false
+  if (parsed.modifiers.size === 0 && parsed.key === 'F2') return true
   const isMarkdownHeadingShortcut = parsed.modifiers.size === 1 && parsed.modifiers.has('Alt') && /^[0-6]$/.test(parsed.key)
   const isPotentialAltGraphShortcut = parsed.modifiers.has('Alt') && (parsed.modifiers.has('Ctrl') || parsed.modifiers.has('Meta'))
   const isCommandShortcut = (parsed.modifiers.has('Ctrl') || parsed.modifiers.has('Meta')) && !parsed.modifiers.has('Alt')

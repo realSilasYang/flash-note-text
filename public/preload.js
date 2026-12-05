@@ -18,6 +18,17 @@ function runFontCommand (command, args, timeout = 10000) {
   })
 }
 
+function deduplicateFontFamilies (families) {
+  const uniqueFamilies = new Map()
+  families.forEach(font => {
+    const trimmed = String(font || '').trim()
+    if (!trimmed) return
+    const key = trimmed.toLocaleLowerCase()
+    if (!uniqueFamilies.has(key)) uniqueFamilies.set(key, trimmed)
+  })
+  return [...uniqueFamilies.values()]
+}
+
 async function listLocalFonts () {
   if (process.platform === 'win32') {
     const script = [
@@ -47,12 +58,7 @@ async function listLocalFonts () {
         return family
       }).filter(Boolean)
     })
-    const uniqueFamilies = new Map()
-    families.forEach(font => {
-      const key = font.toLocaleLowerCase()
-      if (!uniqueFamilies.has(key)) uniqueFamilies.set(key, font)
-    })
-    return [...uniqueFamilies.values()]
+    return deduplicateFontFamilies(families)
   }
 
   if (process.platform === 'darwin') {
@@ -64,14 +70,14 @@ async function listLocalFonts () {
       Object.values(value).forEach(collectFamilies)
     }
     collectFamilies(data)
-    return families
+    return deduplicateFontFamilies(families)
   }
 
-  return (await runFontCommand('fc-list', ['--format=%{family}\n']))
-    .split(/\r?\n/)
-    .flatMap(font => font.split(','))
-    .map(font => font.trim())
-    .filter(Boolean)
+  return deduplicateFontFamilies(
+    (await runFontCommand('fc-list', ['--format=%{family}\n']))
+      .split(/\r?\n/)
+      .flatMap(font => font.split(','))
+  )
 }
 
 let localFontsPromise = null
@@ -215,13 +221,24 @@ function getEncodingLossDetails (text, encoding) {
   if (decoded === text) return null
 
   const characters = Array.from(text)
+  const lossCache = new Map()
   const examples = []
-  for (let index = 0; index < characters.length && examples.length < 8; index += 1) {
+  let count = 0
+  for (let index = 0; index < characters.length; index += 1) {
     const character = characters[index]
-    const roundTrip = decodeBuffer(encodeText(character, normalized), normalized).replace(/^\ufeff/, '')
-    if (roundTrip !== character) examples.push({ character, index })
+    let lost = lossCache.get(character)
+    if (lost === undefined) {
+      const singleEncoded = encodeText(character, normalized)
+      const roundTrip = decodeBuffer(bufferWithoutBom(singleEncoded, normalized), normalized)
+      lost = roundTrip !== character
+      lossCache.set(character, lost)
+    }
+    if (lost) {
+      count += 1
+      if (examples.length < 8) examples.push({ character, index })
+    }
   }
-  return { count: examples.length, examples }
+  return count > 0 ? { count, examples } : { count: 1, examples: [] }
 }
 
 function detectEncoding (buffer) {
@@ -234,15 +251,15 @@ function detectEncoding (buffer) {
   let evenNul = 0
   let oddNul = 0
   const nulByModulo = [0, 0, 0, 0]
-  for (let index = 0; index < Math.min(buffer.length, 4096); index += 1) {
+  const sampleLength = Math.min(buffer.length, 4096)
+  for (let index = 0; index < sampleLength; index += 1) {
     if (buffer[index] !== 0) continue
     nulByModulo[index % 4] += 1
     if (index % 2 === 0) evenNul += 1
     else oddNul += 1
   }
-  const sampleLength = Math.min(buffer.length, 4096)
   const sampledCodePoints = Math.floor(sampleLength / 4)
-  if (sampledCodePoints >= 1 && sampleLength % 4 === 0) {
+  if (sampledCodePoints >= 1 && buffer.length % 4 === 0) {
     if (nulByModulo[1] + nulByModulo[2] + nulByModulo[3] >= sampledCodePoints * 2.5 && nulByModulo[0] < sampledCodePoints * 0.5) {
       return { encoding: 'utf32le', bom: false, confidence: 0.9 }
     }
@@ -251,7 +268,7 @@ function detectEncoding (buffer) {
     }
   }
   const sampledPairs = Math.floor(sampleLength / 2)
-  if (sampledPairs >= 1 && sampleLength % 2 === 0) {
+  if (sampledPairs >= 1 && buffer.length % 2 === 0) {
     if (oddNul >= Math.ceil(sampledPairs * 0.6) && oddNul > evenNul * 2) return { encoding: 'utf16le', bom: false, confidence: 0.92 }
     if (evenNul >= Math.ceil(sampledPairs * 0.6) && evenNul > oddNul * 2) return { encoding: 'utf16be', bom: false, confidence: 0.92 }
   }
@@ -430,21 +447,29 @@ function prepareFileBuffer (content, encoding, lineEnding, options = {}) {
   }
 }
 
-function writePreparedFile (filename, prepared) {
-  const filePath = normalizePath(filename)
-  const encoded = prepared.buffer
-  const temporaryPath = `${filePath}.tmp-${process.pid}-${Date.now()}`
-  fs.writeFileSync(temporaryPath, encoded)
+function writeBufferAtomically (filePath, buffer) {
+  const temporaryPath = `${filePath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  fs.writeFileSync(temporaryPath, buffer)
   try {
     fs.renameSync(temporaryPath, filePath)
   } catch (error) {
-    if (error?.code !== 'EEXIST' && error?.code !== 'EPERM') {
+    const code = error?.code
+    if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'EACCES' && code !== 'EXDEV') {
       try { fs.unlinkSync(temporaryPath) } catch {}
       throw error
     }
-    fs.copyFileSync(temporaryPath, filePath)
-    fs.unlinkSync(temporaryPath)
+    try {
+      fs.copyFileSync(temporaryPath, filePath)
+    } finally {
+      try { fs.unlinkSync(temporaryPath) } catch {}
+    }
   }
+}
+
+function writePreparedFile (filename, prepared) {
+  const filePath = normalizePath(filename)
+  const encoded = prepared.buffer
+  writeBufferAtomically(filePath, encoded)
   return { path: filePath, name: path.basename(filePath), encoding: prepared.encoding, lineEnding: prepared.lineEnding, size: encoded.length }
 }
 
@@ -537,6 +562,9 @@ window.fileServices = {
     restoreMainWindowAfterDialog()
     const filePath = filePaths?.[0] || ''
     if (!filePath) return null
+    const stats = fs.statSync(filePath)
+    if (!stats.isFile()) throw fileError('NOT_A_FILE', '所选路径不是文件')
+    if (stats.size > 64 * 1024 * 1024) throw fileError('FILE_TOO_LARGE', '参考图片文件过大')
     const bytes = fs.readFileSync(filePath)
     const prepared = await prepareReferenceImage(bytes)
     return {
@@ -576,18 +604,7 @@ function writePng (filename, bytes) {
   if (!buffer || buffer.length < 8 || !buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
     throw new Error('无效的 PNG 图片数据')
   }
-  const temporaryPath = `${filePath}.tmp-${process.pid}-${Date.now()}`
-  fs.writeFileSync(temporaryPath, buffer)
-  try {
-    fs.renameSync(temporaryPath, filePath)
-  } catch (error) {
-    if (error?.code !== 'EEXIST' && error?.code !== 'EPERM') {
-      try { fs.unlinkSync(temporaryPath) } catch {}
-      throw error
-    }
-    fs.copyFileSync(temporaryPath, filePath)
-    fs.unlinkSync(temporaryPath)
-  }
+  writeBufferAtomically(filePath, buffer)
   return { path: filePath, name: path.basename(filePath), size: buffer.length }
 }
 
@@ -803,18 +820,7 @@ function writeImageBytes (filename, bytes, format) {
   if (format === 'gif' && !(buffer.length >= 6 && (buffer.toString('ascii', 0, 6) === 'GIF87a' || buffer.toString('ascii', 0, 6) === 'GIF89a'))) {
     throw new Error('无效的 GIF 图片数据')
   }
-  const temporaryPath = `${filePath}.tmp-${process.pid}-${Date.now()}`
-  fs.writeFileSync(temporaryPath, buffer)
-  try {
-    fs.renameSync(temporaryPath, filePath)
-  } catch (error) {
-    if (error?.code !== 'EEXIST' && error?.code !== 'EPERM') {
-      try { fs.unlinkSync(temporaryPath) } catch {}
-      throw error
-    }
-    fs.copyFileSync(temporaryPath, filePath)
-    fs.unlinkSync(temporaryPath)
-  }
+  writeBufferAtomically(filePath, buffer)
   return { path: filePath, name: path.basename(filePath), size: buffer.length }
 }
 
@@ -939,6 +945,7 @@ function directImageData (dataUrl) {
   if (!bytes.length) throw directAiError('AI_DIRECT_CONFIG', '参考图片不包含有效数据。')
   const extension = {
     'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
     'image/png': 'png',
     'image/webp': 'webp',
     'image/gif': 'gif',
@@ -1026,6 +1033,7 @@ function parseDirectAiResponse (buffer, headers) {
 function directAiRequest (input) {
   let activeRequest = null
   let aborted = false
+  let rejectAbort = null
   const operation = new Promise((resolve, reject) => {
     let prepared
     try {
@@ -1051,33 +1059,57 @@ function directAiRequest (input) {
       method: 'POST',
       headers
     }
+    let settled = false
+    const resolveOnce = value => {
+      if (settled) return
+      settled = true
+      resolve(value)
+    }
+    const rejectOnce = error => {
+      if (settled) return
+      settled = true
+      reject(aborted ? directAiError('AI_ABORTED', 'AI 请求已取消。') : error)
+    }
+    rejectAbort = () => rejectOnce(directAiError('AI_ABORTED', 'AI 请求已取消。'))
     activeRequest = transport.request(requestOptions, response => {
       const chunks = []
-      response.on('data', chunk => chunks.push(Buffer.from(chunk)))
-      response.on('error', reject)
+      let completed = false
+      response.on('data', chunk => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+      })
+      response.on('error', rejectOnce)
+      response.on('close', () => {
+        if (!completed) rejectOnce(directAiError('AI_CALL_FAILED', '直连 API 连接意外中断。'))
+      })
       response.on('end', () => {
+        completed = true
+        if (aborted) {
+          rejectOnce(directAiError('AI_ABORTED', 'AI 请求已取消。'))
+          return
+        }
         const body = Buffer.concat(chunks)
         const status = Number(response.statusCode || 0)
         if (status < 200 || status >= 300) {
           const detail = body.toString('utf8').replace(/\s+/g, ' ').trim().slice(0, 2000)
-          reject(directAiError('AI_CALL_FAILED', detail || `直连 API 请求失败（${status || '网络错误'}）。`, status || undefined))
+          rejectOnce(directAiError('AI_CALL_FAILED', detail || `直连 API 请求失败（${status || '网络错误'}）。`, status || undefined))
           return
         }
         try {
-          resolve(parseDirectAiResponse(body, response.headers))
+          resolveOnce(parseDirectAiResponse(body, response.headers))
         } catch (error) {
-          reject(error)
+          rejectOnce(error)
         }
       })
     })
-    activeRequest.on('error', error => {
-      if (aborted) reject(directAiError('AI_ABORTED', 'AI 请求已取消。'))
-      else reject(error)
+    activeRequest.setTimeout(180000, () => {
+      activeRequest.destroy(directAiError('AI_TIMEOUT', '直连 API 请求超时。', 408))
     })
+    activeRequest.on('error', rejectOnce)
     activeRequest.end(prepared.body)
   })
   operation.abort = () => {
     aborted = true
+    rejectAbort?.()
     activeRequest?.destroy()
   }
   return operation
@@ -1085,6 +1117,14 @@ function directAiRequest (input) {
 
 window.aiServices = {
   request: directAiRequest
+}
+
+function copyPngBufferToClipboard (buffer) {
+  const copyImage = window.utools?.copyImage
+  if (typeof copyImage !== 'function') return false
+  const bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+  if (copyImage.call(window.utools, bytes)) return true
+  return Boolean(copyImage.call(window.utools, `data:image/png;base64,${buffer.toString('base64')}`))
 }
 
 window.imageServices = {
@@ -1121,13 +1161,11 @@ window.imageServices = {
   },
   copyPng: async (bytes) => {
     const normalized = await normalizeImage(bytes, { format: 'png' })
-    const buffer = normalizePngBytes(normalized.bytes)
-    return Boolean(window.utools?.copyImage?.(new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)))
+    return copyPngBufferToClipboard(normalizePngBytes(normalized.bytes))
   },
   copyImage: async (bytes) => {
     const normalized = await normalizeImage(bytes, { format: 'png' })
-    const buffer = normalizePngBytes(normalized.bytes)
-    return Boolean(window.utools?.copyImage?.(new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)))
+    return copyPngBufferToClipboard(normalizePngBytes(normalized.bytes))
   },
   inspectImage,
   normalizeImage,

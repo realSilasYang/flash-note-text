@@ -116,14 +116,14 @@ function paginateText (text, editorMode, aspectRatio = 'auto') {
   const pages = []
   let current = []
   let visualLines = 0
-  let activeFence = ''
+  let activeFence = null
   const pageVisualLineLimit = getPageVisualLineLimit(aspectRatio)
 
   const commit = () => {
     if (!current.length) return
-    const pageLines = activeFence ? [...current, '```'] : current
+    const pageLines = activeFence ? [...current, activeFence.closing] : current
     pages.push(pageLines.join('\n'))
-    current = activeFence ? [activeFence] : []
+    current = activeFence ? [activeFence.opening] : []
     visualLines = activeFence ? 1 : 0
   }
 
@@ -133,8 +133,21 @@ function paginateText (text, editorMode, aspectRatio = 'auto') {
     current.push(line)
     visualLines += nextLines
     if (editorMode === 'markdown') {
-      const fence = line.match(/^\s*(```|~~~)(.*)$/)
-      if (fence) activeFence = activeFence ? '' : `${fence[1]}${fence[2]}`
+      if (!activeFence) {
+        const opening = line.match(/^\s*(`{3,}|~{3,})(.*)$/)
+        if (opening) {
+          activeFence = {
+            marker: opening[1],
+            opening: `${opening[1]}${opening[2]}`,
+            closing: opening[1]
+          }
+        }
+      } else {
+        const closing = line.match(/^\s*(`{3,}|~{3,})\s*$/)
+        if (closing && closing[1][0] === activeFence.marker[0] && closing[1].length >= activeFence.marker.length) {
+          activeFence = null
+        }
+      }
     }
   }
   if (current.length || pages.length === 0) pages.push(current.join('\n'))

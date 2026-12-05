@@ -5,6 +5,7 @@ const zh = {
   settings: "人工智能",
   model: "uTools AI 模型",
   modelAuto: "默认模型",
+  modelAutoCurrent: "默认模型（当前：{model}）",
   modelLoading: "正在读取可用模型…",
   modelUnavailable: "当前环境未提供模型列表，可直接使用默认模型",
   directEnabled: "使用直连生图 API",
@@ -111,6 +112,7 @@ const en = {
   settings: "Artificial intelligence",
   model: "AI model",
   modelAuto: "Default model",
+  modelAutoCurrent: "Default model (Current: {model})",
   modelLoading: "Loading available models…",
   modelUnavailable:
     "No model list is available; the default model can still be used",
@@ -227,6 +229,7 @@ const localizedOverrides = {
     settings: "人工智能",
     model: "AI 模型",
     modelAuto: "預設模型",
+    modelAutoCurrent: "預設模型（目前：{model}）",
     modelLoading: "正在讀取可用模型…",
     modelUnavailable: "目前環境未提供模型清單，可直接使用預設模型",
     refreshModels: "重新整理模型清單",
@@ -288,6 +291,7 @@ const localizedOverrides = {
     settings: "人工智慧",
     model: "AI 模型",
     modelAuto: "預設模型",
+    modelAutoCurrent: "預設模型（目前：{model}）",
     modelLoading: "正在讀取可用模型…",
     modelUnavailable: "目前環境未提供模型清單，可直接使用預設模型",
     refreshModels: "重新整理模型清單",
@@ -349,6 +353,7 @@ const localizedOverrides = {
     settings: "人工知能",
     model: "AI モデル",
     modelAuto: "既定のモデル",
+    modelAutoCurrent: "既定のモデル（現在：{model}）",
     modelLoading: "利用可能なモデルを読み込み中…",
     modelUnavailable:
       "モデル一覧を取得できません。既定のモデルはそのまま使用できます",
@@ -420,6 +425,7 @@ const localizedOverrides = {
     settings: "Trí tuệ nhân tạo",
     model: "Mô hình AI",
     modelAuto: "Mô hình mặc định",
+    modelAutoCurrent: "Mô hình mặc định (Hiện tại: {model})",
     modelLoading: "Đang đọc các mô hình khả dụng…",
     modelUnavailable:
       "Không có danh sách mô hình; vẫn có thể dùng mô hình mặc định",
@@ -487,6 +493,7 @@ const localizedOverrides = {
     settings: "인공지능",
     model: "AI 모델",
     modelAuto: "기본 모델",
+    modelAutoCurrent: "기본 모델(현재: {model})",
     modelLoading: "사용 가능한 모델을 불러오는 중…",
     modelUnavailable:
       "모델 목록을 사용할 수 없습니다. 기본 모델은 계속 사용할 수 있습니다",
@@ -555,6 +562,7 @@ const localizedOverrides = {
     settings: "Inteligencia artificial",
     model: "Modelo de IA",
     modelAuto: "Modelo predeterminado",
+    modelAutoCurrent: "Modelo predeterminado (actual: {model})",
     modelLoading: "Cargando los modelos disponibles…",
     modelUnavailable:
       "No hay una lista de modelos disponible; aún puede usarse el modelo predeterminado",
@@ -627,6 +635,7 @@ const localizedOverrides = {
     settings: "Intelligence artificielle",
     model: "Modèle d’IA",
     modelAuto: "Modèle par défaut",
+    modelAutoCurrent: "Modèle par défaut (actuel : {model})",
     modelLoading: "Chargement des modèles disponibles…",
     modelUnavailable:
       "Aucune liste de modèles n’est disponible ; le modèle par défaut reste utilisable",
@@ -697,6 +706,7 @@ const localizedOverrides = {
     settings: "Inteligência artificial",
     model: "Modelo de IA",
     modelAuto: "Modelo padrão",
+    modelAutoCurrent: "Modelo padrão (atual: {model})",
     modelLoading: "Carregando modelos disponíveis…",
     modelUnavailable:
       "Nenhuma lista de modelos está disponível; o modelo padrão ainda pode ser usado",
@@ -767,6 +777,7 @@ const localizedOverrides = {
     settings: "Inteligência artificial",
     model: "Modelo de IA",
     modelAuto: "Modelo predefinido",
+    modelAutoCurrent: "Modelo predefinido (atual: {model})",
     modelLoading: "A carregar modelos disponíveis…",
     modelUnavailable:
       "Não está disponível uma lista de modelos; o modelo predefinido continua disponível",
@@ -837,6 +848,7 @@ const localizedOverrides = {
     settings: "Искусственный интеллект",
     model: "Модель ИИ",
     modelAuto: "Модель по умолчанию",
+    modelAutoCurrent: "Модель по умолчанию (текущая: {model})",
     modelLoading: "Загрузка доступных моделей…",
     modelUnavailable:
       "Список моделей недоступен; модель по умолчанию по-прежнему можно использовать",
@@ -908,6 +920,7 @@ const localizedOverrides = {
     settings: "Künstliche Intelligenz",
     model: "KI-Modell",
     modelAuto: "Standardmodell",
+    modelAutoCurrent: "Standardmodell (Aktuell: {model})",
     modelLoading: "Verfügbare Modelle werden geladen…",
     modelUnavailable:
       "Keine Modellliste verfügbar; das Standardmodell kann weiterhin verwendet werden",
@@ -981,6 +994,7 @@ const localizedOverrides = {
     settings: "Intelligenza artificiale",
     model: "Modello AI",
     modelAuto: "Modello predefinito",
+    modelAutoCurrent: "Modello predefinito (attuale: {model})",
     modelLoading: "Caricamento dei modelli disponibili…",
     modelUnavailable:
       "Non è disponibile alcun elenco di modelli; è comunque possibile usare il modello predefinito",
@@ -1145,21 +1159,21 @@ const localizedImageGenerationCopy = {
 
 const localizedImageApiErrorCopy = {
   "zh-HK":
-    "模型返回的是 Images API 圖片回應，但目前 uTools AI 自訂模型只支援 Chat Completions，無法讀取此回應。請改用支援 Chat Completions 圖片輸出的模型，或等待 uTools 支援 Images API。",
+    "模型「{model}」返回的是 Images API 圖片回應，但目前 uTools AI 自訂模型只支援 Chat Completions，無法讀取此回應。請改用支援 Chat Completions 圖片輸出的模型，或等待 uTools 支援 Images API。",
   "zh-TW":
-    "模型回傳的是 Images API 圖片回應，但目前 uTools AI 自訂模型只支援 Chat Completions，無法讀取此回應。請改用支援 Chat Completions 圖片輸出的模型，或等待 uTools 支援 Images API。",
-  ja: "モデルは Images API 形式の画像応答を返しましたが、現在の uTools AI カスタムモデルは Chat Completions 応答のみ対応しています。Chat Completions の画像出力に対応するモデルを選択するか、uTools の Images API 対応をお待ちください。",
-  vi: "Mô hình trả về phản hồi ảnh của Images API, nhưng mô hình tùy chỉnh uTools AI hiện chỉ hỗ trợ phản hồi Chat Completions. Hãy chọn mô hình hỗ trợ xuất ảnh qua Chat Completions hoặc chờ uTools hỗ trợ Images API.",
-  ko: "모델이 Images API 이미지 응답을 반환했지만 현재 uTools AI 사용자 지정 모델은 Chat Completions 응답만 지원합니다. Chat Completions 이미지 출력을 지원하는 모델을 선택하거나 uTools의 Images API 지원을 기다리세요.",
-  es: "El modelo devolvió una respuesta de imagen de Images API, pero los modelos personalizados de uTools AI solo admiten respuestas de Chat Completions. Elige un modelo con salida de imágenes mediante Chat Completions o espera a que uTools admita Images API.",
-  fr: "Le modèle a renvoyé une réponse d’image de l’Images API, mais les modèles personnalisés uTools AI ne prennent en charge que les réponses Chat Completions. Choisissez un modèle avec sortie d’image via Chat Completions ou attendez la prise en charge de l’Images API par uTools.",
+    "模型「{model}」回傳的是 Images API 圖片回應，但目前 uTools AI 自訂模型只支援 Chat Completions，無法讀取此回應。請改用支援 Chat Completions 圖片輸出的模型，或等待 uTools 支援 Images API。",
+  ja: "モデル「{model}」は Images API 形式の画像応答を返しましたが、現在の uTools AI カスタムモデルは Chat Completions 応答のみ対応しています。Chat Completions の画像出力に対応するモデルを選択するか、uTools の Images API 対応をお待ちください。",
+  vi: "Mô hình “{model}” trả về phản hồi ảnh của Images API, nhưng mô hình tùy chỉnh uTools AI hiện chỉ hỗ trợ phản hồi Chat Completions. Hãy chọn mô hình hỗ trợ xuất ảnh qua Chat Completions hoặc chờ uTools hỗ trợ Images API.",
+  ko: "모델 “{model}”이 Images API 이미지 응답을 반환했지만 현재 uTools AI 사용자 지정 모델은 Chat Completions 응답만 지원합니다. Chat Completions 이미지 출력을 지원하는 모델을 선택하거나 uTools의 Images API 지원을 기다리세요.",
+  es: "El modelo «{model}» devolvió una respuesta de imagen de Images API, pero los modelos personalizados de uTools AI solo admiten respuestas de Chat Completions. Elige un modelo con salida de imágenes mediante Chat Completions o espera a que uTools admita Images API.",
+  fr: "Le modèle « {model} » a renvoyé une réponse d’image de l’Images API, mais les modèles personnalisés uTools AI ne prennent en charge que les réponses Chat Completions. Choisissez un modèle avec sortie d’image via Chat Completions ou attendez la prise en charge de l’Images API par uTools.",
   "pt-BR":
-    "O modelo retornou uma resposta de imagem da Images API, mas os modelos personalizados do uTools AI aceitam apenas respostas do Chat Completions. Escolha um modelo com saída de imagens via Chat Completions ou aguarde o suporte do uTools à Images API.",
+    "O modelo “{model}” retornou uma resposta de imagem da Images API, mas os modelos personalizados do uTools AI aceitam apenas respostas do Chat Completions. Escolha um modelo com saída de imagens via Chat Completions ou aguarde o suporte do uTools à Images API.",
   "pt-PT":
-    "O modelo devolveu uma resposta de imagem da Images API, mas os modelos personalizados do uTools AI aceitam apenas respostas do Chat Completions. Escolha um modelo com saída de imagens via Chat Completions ou aguarde o suporte do uTools à Images API.",
-  ru: "Модель вернула ответ с изображением из Images API, но пользовательские модели uTools AI поддерживают только ответы Chat Completions. Выберите модель с выводом изображений через Chat Completions или дождитесь поддержки Images API в uTools.",
-  de: "Das Modell hat eine Bildantwort der Images API zurückgegeben, aber benutzerdefinierte uTools-KI-Modelle unterstützen nur Chat-Completions-Antworten. Wählen Sie ein Modell mit Bildausgabe über Chat Completions oder warten Sie auf die Images-API-Unterstützung in uTools.",
-  it: "Il modello ha restituito una risposta immagine della Images API, ma i modelli personalizzati di uTools AI supportano solo risposte Chat Completions. Scegli un modello con output immagini tramite Chat Completions oppure attendi il supporto della Images API in uTools.",
+    "O modelo “{model}” devolveu uma resposta de imagem da Images API, mas os modelos personalizados do uTools AI aceitam apenas respostas do Chat Completions. Escolha um modelo com saída de imagens via Chat Completions ou aguarde o suporte do uTools à Images API.",
+  ru: "Модель «{model}» вернула ответ с изображением из Images API, но пользовательские модели uTools AI поддерживают только ответы Chat Completions. Выберите модель с выводом изображений через Chat Completions или дождитесь поддержки Images API в uTools.",
+  de: "Das Modell „{model}“ hat eine Bildantwort der Images API zurückgegeben, aber benutzerdefinierte uTools-KI-Modelle unterstützen nur Chat-Completions-Antworten. Wählen Sie ein Modell mit Bildausgabe über Chat Completions oder warten Sie auf die Images-API-Unterstützung in uTools.",
+  it: "Il modello “{model}” ha restituito una risposta immagine della Images API, ma i modelli personalizzati di uTools AI supportano solo risposte Chat Completions. Scegli un modello con output immagini tramite Chat Completions oppure attendi il supporto della Images API in uTools.",
 };
 
 const localizedImageGenerationPromptLabels = {

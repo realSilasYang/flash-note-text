@@ -15,6 +15,7 @@ import ActionTooltip from './ActionTooltip'
 import DonationDialog from './DonationDialog'
 import { triggerConfetti } from '../confettiEffect'
 import { t } from '../locales'
+import { openExternalUrl } from '../externalLink'
 
 const OPEN_SOURCE_URL = 'https://github.com/realSilasYang/flash-note-text'
 
@@ -75,12 +76,7 @@ function HelpDialog ({ isDark, language, onClose, onDonationThanks, onStartGuide
   }
 
   const handleOpenSource = () => {
-    const shellOpenExternal = window.utools?.shellOpenExternal
-    if (typeof shellOpenExternal === 'function') {
-      shellOpenExternal(OPEN_SOURCE_URL)
-      return
-    }
-    window.open(OPEN_SOURCE_URL, '_blank', 'noopener,noreferrer')
+    openExternalUrl(OPEN_SOURCE_URL)
   }
 
   const workflow = [

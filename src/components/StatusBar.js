@@ -94,6 +94,8 @@ function StatusBar ({
   const switchTimerRef = useRef(0)
   const pendingSwitchRef = useRef(null)
   const hoverSuppressedRef = useRef(false)
+  const footerRef = useRef(null)
+  const popperPaperRef = useRef(null)
   const open = Boolean(anchor)
 
   useEffect(() => {
@@ -177,8 +179,22 @@ function StatusBar ({
       setSwitchPhase('idle')
       setAnchor(null)
     }
+    const handlePointerDownOutside = (event) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (footerRef.current?.contains(target) || popperPaperRef.current?.contains(target)) return
+      window.clearTimeout(closeTimerRef.current)
+      window.clearTimeout(switchTimerRef.current)
+      pendingSwitchRef.current = null
+      setSwitchPhase('idle')
+      setAnchor(null)
+    }
     document.addEventListener('keydown', handleEscape, true)
-    return () => document.removeEventListener('keydown', handleEscape, true)
+    document.addEventListener('pointerdown', handlePointerDownOutside, true)
+    return () => {
+      document.removeEventListener('keydown', handleEscape, true)
+      document.removeEventListener('pointerdown', handlePointerDownOutside, true)
+    }
   }, [open])
 
   useEffect(() => {
@@ -210,28 +226,17 @@ function StatusBar ({
     { key: 'characters', label: t(language, 'status.characters', { count: stats.totalCharacters }), flex: 1.7 },
     { key: 'mode', label: getEditorModeLabel(editorMode, language), flex: 1.15 },
     { key: 'zoom', label: zoom + '%', flex: 1 },
-    {
-      key: 'lineEnding',
-      label: readOnly
-        ? getLineEndingLabel(lineEnding, language)
-        : fileName
-          ? getLineEndingLabel(lineEnding, language)
-          : getLineEndingLabel(lineEnding, language),
-      flex: 1.25
-    },
+    { key: 'lineEnding', label: getLineEndingLabel(lineEnding, language), flex: 1.25 },
     {
       key: 'encoding',
-      label: readOnly
-        ? t(language, 'status.unicodeText')
-        : fileName
-          ? getEncodingLabel(encoding)
-          : getEncodingLabel(encoding),
+      label: readOnly ? t(language, 'status.unicodeText') : getEncodingLabel(encoding),
       flex: 1.65
     }
   ]
 
   return (
     <Paper
+      ref={footerRef}
       id="guide-statusbar"
       component="footer"
       aria-label={t(language, 'status.editorStatus')}
@@ -402,6 +407,7 @@ function StatusBar ({
               }}
             >
               <Paper
+                ref={popperPaperRef}
                 onMouseEnter={cancelScheduledClose}
                 onMouseLeave={scheduleClosePopover}
                 onFocusCapture={cancelScheduledClose}

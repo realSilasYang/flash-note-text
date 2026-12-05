@@ -17,28 +17,50 @@ export function calculateTextStats (text) {
   let lineHasContent = false
   let pendingCarriageReturn = false
 
-  // 在一次支持 Unicode 的遍历中同时统计字符分类和非空行数，避免先创建
-  // 完整字符数组再重复扫描行信息，从而减少长文本统计时的临时内存和遍历开销。
-  for (const character of value) {
+  // 在一次支持 Unicode 的遍历中同时统计字符分类和非空行数；对高频 ASCII 与
+  // CJK 基本汉字使用整数码点快路径，避免逐字符分配字符串和反复执行正则。
+  for (let index = 0; index < value.length;) {
+    const code = value.codePointAt(index)
+    index += code > 0xffff ? 2 : 1
     totalCharacters += 1
 
     if (pendingCarriageReturn) {
       pendingCarriageReturn = false
-      if (character === '\n') continue
+      if (code === 10) continue
     }
 
-    if (character === '\r' || character === '\n') {
+    if (code === 13 || code === 10) {
       if (lineHasContent) nonEmptyLines += 1
       lineHasContent = false
-      pendingCarriageReturn = character === '\r'
+      pendingCarriageReturn = code === 13
       continue
     }
 
-    if (!WHITESPACE_PATTERN.test(character)) {
+    if (code < 128) {
+      if (code === 32 || code === 9 || code === 11 || code === 12) continue
+      effectiveCharacters += 1
+      lineHasContent = true
+      if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+        latinLetters += 1
+        continue
+      }
+      if (code >= 48 && code <= 57) {
+        arabicDigits += 1
+        continue
+      }
+    } else if (code >= 0x4e00 && code <= 0x9fff) {
+      effectiveCharacters += 1
+      lineHasContent = true
+      basicCjkCharacters += 1
+      continue
+    }
+
+    const character = String.fromCodePoint(code)
+    if (code >= 128 && !WHITESPACE_PATTERN.test(character)) {
       effectiveCharacters += 1
       lineHasContent = true
     }
-    if (BASIC_CJK_PATTERN.test(character)) basicCjkCharacters += 1
+    if (code >= 128 && BASIC_CJK_PATTERN.test(character)) basicCjkCharacters += 1
     if (LATIN_LETTER_PATTERN.test(character)) latinLetters += 1
     if (ARABIC_DIGIT_PATTERN.test(character)) arabicDigits += 1
     if (PUNCTUATION_PATTERN.test(character)) punctuationMarks += 1

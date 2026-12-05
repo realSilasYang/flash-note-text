@@ -124,6 +124,7 @@ function HistoryPanel ({
   const previewTimerRef = useRef(null)
   const previewHistoryIdRef = useRef(null)
   const previewModeActiveRef = useRef(false)
+  const pointerHoverActiveRef = useRef(false)
   const renameInputRef = useRef(null)
   const [draggingId, setDraggingId] = useState(null)
   const [dragOrder, setDragOrder] = useState(null)
@@ -141,9 +142,20 @@ function HistoryPanel ({
   const renamingId = renameState?.id || null
   const [, setClock] = useState(0)
   useEffect(() => {
-    const timer = setInterval(() => setClock(value => value + 1), 60000)
-    return () => clearInterval(timer)
-  }, [])
+    if (!expanded) return undefined
+    const tick = () => {
+      if (!document.hidden) setClock(value => value + 1)
+    }
+    const handleVisibilityChange = () => {
+      if (!document.hidden) setClock(value => value + 1)
+    }
+    const timer = setInterval(tick, 60000)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [expanded])
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedHistorySearchText(historySearchText), 150)
@@ -284,9 +296,27 @@ function HistoryPanel ({
   }, [renamingId])
 
   useEffect(() => {
+    const isEditableElement = element => {
+      if (!(element instanceof HTMLElement)) return false
+      const tag = element.tagName
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || element.isContentEditable
+    }
+    const clearHoverIntentFromOutsideEdit = event => {
+      const target = event.target
+      if (!(target instanceof Node) || listRef.current?.contains(target)) return
+      if (isEditableElement(target instanceof HTMLElement ? target : target.parentElement)) {
+        pointerHoverActiveRef.current = false
+      }
+    }
     const handleHoveredShortcut = (event) => {
       if (!hoveredHistoryId || renamingId || draggingId || event.isComposing || event.repeat) return
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (document.querySelector('.MuiModal-root:not([aria-hidden="true"]), [role="dialog"]')) return
+      const target = event.target instanceof HTMLElement ? event.target : document.activeElement
+      const tag = target?.tagName
+      if (tag === 'INPUT' || tag === 'SELECT') return
+      if (event.key === 'Delete' && isEditableElement(target) && !pointerHoverActiveRef.current) return
+
       const item = history.find(entry => entry._id === hoveredHistoryId)
       if (!item) return
 
@@ -301,8 +331,14 @@ function HistoryPanel ({
       }
     }
 
+    document.addEventListener('pointerdown', clearHoverIntentFromOutsideEdit, true)
+    document.addEventListener('input', clearHoverIntentFromOutsideEdit, true)
     document.addEventListener('keydown', handleHoveredShortcut, true)
-    return () => document.removeEventListener('keydown', handleHoveredShortcut, true)
+    return () => {
+      document.removeEventListener('pointerdown', clearHoverIntentFromOutsideEdit, true)
+      document.removeEventListener('input', clearHoverIntentFromOutsideEdit, true)
+      document.removeEventListener('keydown', handleHoveredShortcut, true)
+    }
   }, [beginRename, draggingId, handleAnimatedDelete, history, hoveredHistoryId, renamingId])
 
   useEffect(() => {
@@ -1070,11 +1106,13 @@ function HistoryPanel ({
               draggable={false}
               disablePadding
               onPointerEnter={() => {
+                pointerHoverActiveRef.current = true
                 setHoveredHistoryId(item._id)
                 if (isSelected) clearHistoryPreview()
                 else scheduleHistoryPreview(item)
               }}
               onPointerLeave={() => {
+                pointerHoverActiveRef.current = false
                 setHoveredHistoryId(current => current === item._id ? null : current)
                 clearHistoryPreview()
               }}

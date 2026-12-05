@@ -1,3 +1,5 @@
+import { t } from './locales'
+
 const ENCODING_LABELS = Object.freeze({
   utf8: 'UTF-8',
   utf8bom: 'UTF-8 BOM',
@@ -76,13 +78,34 @@ export function encodeLineEndingMap (lineEndings) {
   return `${codes.length.toString(36)}:${packed}`
 }
 
+function countLineEndings (value) {
+  let crlf = 0
+  let lf = 0
+  let cr = 0
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code === 13) {
+      if (value.charCodeAt(index + 1) === 10) {
+        crlf += 1
+        index += 1
+      } else {
+        cr += 1
+      }
+    } else if (code === 10) {
+      lf += 1
+    }
+  }
+  return { crlf, lf, cr, total: crlf + lf + cr }
+}
+
 export function applyPreservedLineEndingMap (text, lineEndingMap, fallback = 'lf') {
   const separator = typeof lineEndingMap === 'string' ? lineEndingMap.indexOf(':') : -1
   const count = separator > 0 ? Number.parseInt(lineEndingMap.slice(0, separator), 36) : 0
   const packed = separator > 0 ? lineEndingMap.slice(separator + 1) : ''
-  const currentCount = (String(text).match(/\r\n|\r|\n/g) || []).length
+  const value = String(text)
+  const currentCount = countLineEndings(value).total
   if (!Number.isInteger(count) || count !== currentCount || packed.length < Math.ceil(count / 3) || !/^[A-Za-z0-9_-]*$/.test(packed)) {
-    return normalizeLineEnding(text, fallback)
+    return normalizeLineEnding(value, fallback)
   }
   let index = 0
   const readEnding = () => {
@@ -94,7 +117,7 @@ export function applyPreservedLineEndingMap (text, lineEndingMap, fallback = 'lf
     index += 1
     return code === 1 ? '\r\n' : code === 2 ? '\r' : code === 0 ? '\n' : null
   }
-  return String(text).replace(/\r\n|\r|\n/g, () => {
+  return value.replace(/\r\n|\r|\n/g, () => {
     const ending = readEnding()
     if (ending) return ending
     return fallback === 'crlf' ? '\r\n' : fallback === 'cr' ? '\r' : '\n'
@@ -106,14 +129,10 @@ export function applyPreservedLineEndings (text, lineEndings, fallback = 'lf') {
 }
 
 export function detectLineEnding (text) {
-  const value = String(text)
-  const crlf = (value.match(/\r\n/g) || []).length
-  const lf = (value.match(/(?<!\r)\n/g) || []).length
-  const cr = (value.match(/\r(?!\n)/g) || []).length
-  const usedKinds = [crlf > 0, lf > 0, cr > 0].filter(Boolean).length
+  const { crlf, lf, cr } = countLineEndings(String(text))
+  const usedKinds = (crlf > 0 ? 1 : 0) + (lf > 0 ? 1 : 0) + (cr > 0 ? 1 : 0)
   if (usedKinds > 1) return 'mixed'
   if (crlf >= lf && crlf >= cr && crlf > 0) return 'crlf'
   if (cr > lf && cr > 0) return 'cr'
   return 'lf'
 }
-import { t } from './locales'

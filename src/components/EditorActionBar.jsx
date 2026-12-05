@@ -161,6 +161,12 @@ function EditorActionBar ({ language, onFormatText, onOpenAiFormatting, onOpenSh
     cancelScheduledClose()
     setAnchor(event.currentTarget)
     setActiveSection(section)
+    if (section === 'share') {
+      import('./ShareStudioDialog.jsx').catch(() => {})
+      import('./AIAssistantDialog.jsx').catch(() => {})
+    } else if (section === 'formatting') {
+      import('./AIAssistantDialog.jsx').catch(() => {})
+    }
   }
 
   const scheduleClosePopover = () => {

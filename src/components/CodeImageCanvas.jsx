@@ -18,7 +18,6 @@ function CodeEditorSurface ({ code, darkMode, editable, fontFamily, highlightedL
   const textareaRef = useRef(null)
   const [tokens, setTokens] = useState([])
   const lines = String(code || '').split('\n')
-  const longestLine = Math.max(1, ...lines.map(line => line.length))
 
   useEffect(() => {
     const input = textareaRef.current
@@ -49,7 +48,7 @@ function CodeEditorSurface ({ code, darkMode, editable, fontFamily, highlightedL
 
   return (
     <div
-      className={`ci-editor${showLineNumbers ? ' ci-show-line-numbers' : ''}${longestLine >= 1000 ? ' ci-wide-line-numbers' : ''}`}
+      className={`ci-editor${showLineNumbers ? ' ci-show-line-numbers' : ''}${lines.length >= 1000 ? ' ci-wide-line-numbers' : ''}`}
       style={{ '--ci-font-family': fontFamily }}
     >
       <div className="ci-highlighted-code" aria-hidden="true">

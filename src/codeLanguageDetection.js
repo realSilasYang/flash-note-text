@@ -129,10 +129,11 @@ export async function detectCodeLanguageFromSource ({ filename = '', text = '' }
 
   const imported = await import(/* webpackChunkName: "code-language-detector" */ 'highlight.js/lib/common')
   const highlighter = imported.default || imported
-  const detected = highlighter.highlightAuto(source)
-  const bestLanguage = normalizeHighlightLanguage(detected.language, source)
-  const secondLanguage = normalizeHighlightLanguage(detected.secondBest?.language, source)
-  const confidence = confidenceFromRelevance(detected, detected.secondBest, source.length)
+  const autoSample = source.length > 12288 ? source.slice(0, 12288) : source
+  const detected = highlighter.highlightAuto(autoSample)
+  const bestLanguage = normalizeHighlightLanguage(detected.language, autoSample)
+  const secondLanguage = normalizeHighlightLanguage(detected.secondBest?.language, autoSample)
+  const confidence = confidenceFromRelevance(detected, detected.secondBest, autoSample.length)
   const candidates = [
     bestLanguage ? { language: bestLanguage, confidence } : null,
     secondLanguage ? { language: secondLanguage, confidence: Math.max(0.2, confidence - 0.22) } : null

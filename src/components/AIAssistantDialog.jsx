@@ -367,7 +367,7 @@ function AIAssistantDialog ({ aiFormattingPrompt, aiImageGenerationPrompt, aiMod
         <Button onClick={busy ? cancel : onClose} startIcon={busy ? <CancelOutlinedIcon /> : undefined}>{busy ? t(language, 'ai.cancel') : t(language, 'ai.close')}</Button>
         {generatedImage ? <Button variant="contained" startIcon={<DownloadOutlinedIcon />} onClick={saveGeneratedImage}>{t(language, 'share.saveButton')}</Button> : null}
         {generatedImage ? <Button variant="outlined" startIcon={<ContentCopyOutlinedIcon />} onClick={copyGeneratedImage}>{t(language, 'share.note.copy')}</Button> : null}
-        {result && !isImageGeneration ? <Button variant="contained" startIcon={<CheckOutlinedIcon />} onClick={() => { onApply?.(result); onClose?.() }}>{t(language, 'ai.apply')}</Button> : null}
+        {result && !isImageGeneration ? <Button variant="contained" startIcon={<CheckOutlinedIcon />} onClick={() => { if (onApply?.(result) !== false) onClose?.() }}>{t(language, 'ai.apply')}</Button> : null}
         <Button
           variant="outlined"
           startIcon={busy ? <CircularProgress size={16} /> : result || generatedImage ? <RefreshOutlinedIcon /> : undefined}

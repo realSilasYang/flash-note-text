@@ -65,6 +65,7 @@ import { preloadConfetti, triggerConfetti } from './confettiEffect'
 import { formatHistoryAge, resolveLocale, t } from './locales'
 import { host } from './services/host'
 import { loadAiModels } from './services/aiService'
+import { stripOuterCodeFence } from './services/aiWorkflows'
 
 const SettingsDialog = lazy(() => import(/* webpackChunkName: "settings-dialog" */ './components/SettingsDialog'))
 const HelpDialog = lazy(() => import(/* webpackChunkName: "help-dialog" */ './components/HelpDialog'))
@@ -269,19 +270,13 @@ function App ({ initialSettings }) {
 
   useEffect(() => {
     const preload = () => {
-      import('./components/SettingsDialog')
-      import('./components/HelpDialog')
-      import('./components/GuideOverlay')
-      import('./components/ClearHistoryDialog')
-      import('./components/RetentionConfirmDialog')
-      import('./components/GoToLineDialog')
-      import('./components/ShareStudioDialog.jsx')
-      import('./components/AIAssistantDialog.jsx')
-      preloadConfetti()
+      import('./components/SettingsDialog').catch(() => {})
+      import('./components/HelpDialog').catch(() => {})
+      import('./components/GoToLineDialog').catch(() => {})
     }
     const idle = window.requestIdleCallback
-      ? window.requestIdleCallback(preload, { timeout: 1200 })
-      : window.setTimeout(preload, 600)
+      ? window.requestIdleCallback(preload, { timeout: 3000 })
+      : window.setTimeout(preload, 2000)
     return () => {
       if (window.cancelIdleCallback && typeof idle === 'number') window.cancelIdleCallback(idle)
       else window.clearTimeout(idle)
@@ -314,6 +309,7 @@ function App ({ initialSettings }) {
   const undoSuppressionRef = useRef(0)
   const editorUndoSequenceRef = useRef(0)
   const pendingSettingsUndoRef = useRef(null)
+  const pendingRetentionChangeRef = useRef(null)
   const pendingCursorRestoreRef = useRef(null)
   const historyViewStatesRef = useRef(new Map())
   const historyBodyCacheRef = useRef(new Map())
@@ -1720,8 +1716,10 @@ function App ({ initialSettings }) {
 
   const visibleText = selectedHistoryId ? text : ''
   const plainTextSearchMatches = useMemo(
-    () => findLiteralMatches(visibleText, searchText),
-    [searchText, visibleText]
+    () => (!searchOpen || settings.editorMode === 'markdown' || historyPreview)
+      ? []
+      : findLiteralMatches(visibleText, searchText),
+    [historyPreview, searchOpen, searchText, settings.editorMode, visibleText]
   )
   const searchMatches = settings.editorMode === 'markdown' ? markdownSearchMatches : plainTextSearchMatches
 
@@ -1763,11 +1761,18 @@ function App ({ initialSettings }) {
       return false
     }
 
+    const mapSelectionOffset = offset => {
+      const bounded = Math.max(0, Math.min(previousText.length, Number(offset) || 0))
+      if (bounded === 0) return 0
+      if (bounded === previousText.length) return nextText.length
+      return Math.min(mapFormattedOffset(previousText, action, bounded, formattingOptions), nextText.length)
+    }
+    const mappedStart = selection ? mapSelectionOffset(selection.selectionStart) : 0
+    const mappedEnd = selection
+      ? (selection.selectionEnd === selection.selectionStart ? mappedStart : mapSelectionOffset(selection.selectionEnd))
+      : 0
     const nextSelection = selection
-      ? {
-          selectionStart: Math.min(mapFormattedOffset(previousText, action, selection.selectionStart, formattingOptions), nextText.length),
-          selectionEnd: Math.min(mapFormattedOffset(previousText, action, selection.selectionEnd, formattingOptions), nextText.length)
-        }
+      ? { selectionStart: mappedStart, selectionEnd: mappedEnd }
       : null
     const currentFile = fileRef.current
     const resetsMixedLineEndings = currentFile?.lineEnding === 'mixed' &&
@@ -1789,8 +1794,10 @@ function App ({ initialSettings }) {
     showNotice(t(settingsRef.current.language, 'formatting.applied', { action: actionLabel }))
     requestAnimationFrame(() => {
       editor?.focus()
-      if (!nextSelection || typeof editor?.setSelectionRange !== 'function') return
-      editor.setSelectionRange(
+      const setSelection = editor?.setSourceSelectionRange || editor?.setSelectionRange
+      if (!nextSelection || typeof setSelection !== 'function') return
+      setSelection.call(
+        editor,
         nextSelection.selectionStart,
         Math.max(nextSelection.selectionStart, nextSelection.selectionEnd)
       )
@@ -1809,7 +1816,7 @@ function App ({ initialSettings }) {
   }, [showNotice])
 
   const applyAiFormatting = useCallback((nextText) => {
-    const normalized = String(nextText || '').replace(/^```(?:text|markdown)?\s*/i, '').replace(/\s*```$/, '')
+    const normalized = stripOuterCodeFence(nextText)
     if (!normalized || normalized === textRef.current) return false
     if (normalized.length > MAX_TEXT_LENGTH) {
       showNotice(t(settingsRef.current.language, 'notice.textTooLong', { max: MAX_TEXT_LENGTH }), 'error')
@@ -1981,26 +1988,16 @@ function App ({ initialSettings }) {
     }
   }, [getFileServices, persistDraft, preserveCurrentContent, showNotice, syncFileState])
 
-  const openAiImageGeneration = useCallback(async (contentOverride, titleOverride = '') => {
-    if (!settingsRef.current.aiDirectEnabled) {
-      setAiModelsLoading(true)
-      try {
-        const models = await loadAiModels()
-        aiModelsLoadedRef.current = true
-        setAvailableAiModels(models)
-      } catch (error) {
-        aiModelsLoadedRef.current = false
-        console.warn('读取 AI 图片生成模型失败', error)
-      } finally {
-        setAiModelsLoading(false)
-      }
-    }
+  const openAiImageGeneration = useCallback((contentOverride, titleOverride = '') => {
     const preview = historyPreview
     const content = contentOverride ?? preview?.content ?? textRef.current
     const title = titleOverride || preview?.title || historyRef.current.find(item => item._id === activeHistoryIdRef.current)?.title || ''
     setAiAssistant({ mode: 'image-generation', content: String(content || ''), title })
+    if (!settingsRef.current.aiDirectEnabled) {
+      refreshAiModels()
+    }
     return true
-  }, [historyPreview])
+  }, [historyPreview, refreshAiModels])
 
   const handleOpenShareStudio = useCallback((kind, overrides = {}) => {
     const preview = historyPreview
@@ -2022,6 +2019,7 @@ function App ({ initialSettings }) {
     const firstLine = String(content).split(/\r?\n/).map(line => line.trim()).find(Boolean) || ''
     const sourceFileName = preview ? '' : fileRef.current?.name || ''
     const detectedLanguage = activeCodeDetectionRef.current?.language
+    preloadConfetti().catch(() => {})
     setShareStudio({
       kind: kind === 'code' ? 'code' : isXiaohongshu || isSocialImage ? kind : 'note',
       entryId: preview?._id || activeHistoryIdRef.current || fileRef.current?.path || 'current-entry',
@@ -2129,11 +2127,6 @@ function App ({ initialSettings }) {
       handled = editor.indentList()
     } else if (command === 'outdent' && editor.outdentList) {
       handled = editor.outdentList()
-    } else if (editor.isContentEditable) {
-      return false
-    } else if (typeof document.execCommand === 'function') {
-      document.execCommand(command)
-      editor.dispatchEvent?.(new Event('input', { bubbles: true }))
     } else {
       return false
     }
@@ -2337,17 +2330,28 @@ function App ({ initialSettings }) {
       event.preventDefault()
       const currentText = textRef.current
       if (!activeHistoryIdRef.current || !currentText.trim() || !preserveCurrentContent(currentText)) return
-      if (window.utools.copyText(currentText)) {
-        window.utools.outPlugin()
+      if (window.utools?.copyText?.(currentText)) {
+        window.utools?.outPlugin?.()
       } else {
         showNotice(t(settingsRef.current.language, 'notice.copyWindowKept'), 'error')
       }
     }
   }, [applyEditorCommand, handleBold, handleCloseSearch, handleDeleteLine, handleIndent, handleItalic, handleNewHistory, handleOpenFile, handleOpenGoToLine, handleOpenSearch, handleRedo, handleSaveFile, handleToggleEditorMode, handleUndo, handleZoom, preserveCurrentContent, searchOpen, showNotice])
 
+  const modalOrGuideOpen = Boolean(
+    settingsOpen ||
+    goToLineOpen ||
+    clearConfirmOpen ||
+    pendingRetentionChange ||
+    helpOpen ||
+    guideStep >= 0 ||
+    shareStudio ||
+    aiAssistant
+  )
+
   useEffect(() => {
     const handleGlobalShortcut = (event) => {
-      if (event.defaultPrevented || isKeyboardEventComposing(event, compositionRef.current)) return
+      if (modalOrGuideOpen || event.defaultPrevented || isKeyboardEventComposing(event, compositionRef.current)) return
       const editor = textAreaRef.current
       const editorHasFocus = event.target === editor || editor?.contains?.(event.target)
       const editorSelection = editorHasFocus ? readEditorSelection(editor) : null
@@ -2428,7 +2432,7 @@ function App ({ initialSettings }) {
 
     window.addEventListener('keydown', handleGlobalShortcut)
     return () => window.removeEventListener('keydown', handleGlobalShortcut)
-  }, [handleCloseSearch, handleCopy, handleNewHistory, handleOpenFile, handleOpenGoToLine, handleOpenSearch, handleRedo, handleSaveFile, handleToggleEditorMode, handleToggleSidebar, handleUndo, handleZoom, searchOpen])
+  }, [handleCloseSearch, handleCopy, handleNewHistory, handleOpenFile, handleOpenGoToLine, handleOpenSearch, handleRedo, handleSaveFile, handleToggleEditorMode, handleToggleSidebar, handleUndo, handleZoom, modalOrGuideOpen, searchOpen])
 
   const handleLoadHistory = useCallback((item) => {
     setHistoryPreview(null)
@@ -2573,25 +2577,29 @@ function App ({ initialSettings }) {
       }
       settingsRef.current = nextSettings
       setSettings(nextSettings)
-      setPendingRetentionChange({ before, changes, count: removed.length })
+      const pending = { before, changes, count: removed.length }
+      pendingRetentionChangeRef.current = pending
+      setPendingRetentionChange(pending)
       return
     }
     commitSettingsChange(changes, before)
   }, [captureUndoState, commitSettingsChange])
 
   const handleCancelRetentionChange = useCallback(() => {
-    const before = pendingRetentionChange?.before
+    const before = (pendingRetentionChange || pendingRetentionChangeRef.current)?.before
     if (before?.settings) {
       settingsRef.current = before.settings
       setSettings(before.settings)
     }
     pendingSettingsUndoRef.current = null
+    pendingRetentionChangeRef.current = null
     setPendingRetentionChange(null)
   }, [pendingRetentionChange])
 
   const handleConfirmRetentionChange = useCallback(() => {
-    const pending = pendingRetentionChange
+    const pending = pendingRetentionChange || pendingRetentionChangeRef.current
     if (!pending) return
+    pendingRetentionChangeRef.current = null
     setPendingRetentionChange(null)
     commitSettingsChange(pending.changes, pending.before)
   }, [commitSettingsChange, pendingRetentionChange])
@@ -2692,12 +2700,14 @@ function App ({ initialSettings }) {
   }, [])
   const handleOpenHelp = useCallback(() => {
     setHistoryPreview(null)
+    preloadConfetti().catch(() => {})
     setHelpOpen(true)
   }, [])
   const handleCloseHelp = useCallback(() => setHelpOpen(false), [])
   const handleStartGuide = useCallback(() => {
     setHelpOpen(false)
     setHistoryPreview(null)
+    preloadConfetti().catch(() => {})
     if (!sidebarExpandedRef.current) syncSidebarExpanded(true)
     requestAnimationFrame(() => setGuideStep(0))
   }, [syncSidebarExpanded])
@@ -2709,12 +2719,16 @@ function App ({ initialSettings }) {
     }
   }, [showNotice])
   const handleCloseSettings = useCallback(() => {
-    const pendingState = pendingRetentionChange?.before || pendingSettingsUndoRef.current
+    if (pendingRetentionChangeRef.current && !pendingRetentionChange) {
+      return
+    }
+    const pendingState = (pendingRetentionChange || pendingRetentionChangeRef.current)?.before || pendingSettingsUndoRef.current
     if (pendingState) {
       settingsRef.current = pendingState.settings
       setSettings(pendingState.settings)
       pendingSettingsUndoRef.current = null
     }
+    pendingRetentionChangeRef.current = null
     setPendingRetentionChange(null)
     setSettingsOpen(false)
   }, [pendingRetentionChange])

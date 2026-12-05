@@ -134,14 +134,19 @@ function closeBrowserWindow (browserWindow, trace) {
   }
 }
 
-function createXiaohongshuWindow (trace, windowTitle) {
+function createXiaohongshuWindow (trace, windowTitle, signal) {
   return new Promise((resolve, reject) => {
     let browserWindow = null
     let settled = false
+    const handleAbort = () => {
+      closeBrowserWindow(browserWindow, trace)
+      finish(new Error('FLASH_NOTE_XHS:CANCELLED'))
+    }
     const finish = (error) => {
       if (settled) return
       settled = true
       clearTimeout(timeoutId)
+      signal?.removeEventListener('abort', handleAbort)
       if (error) reject(error)
       else resolve(browserWindow)
     }
@@ -149,6 +154,11 @@ function createXiaohongshuWindow (trace, windowTitle) {
       closeBrowserWindow(browserWindow, trace)
       finish(new Error('FLASH_NOTE_XHS:TIMEOUT|stage=create-browser-window'))
     }, PAGE_TIMEOUT)
+    if (signal?.aborted) {
+      finish(new Error('FLASH_NOTE_XHS:CANCELLED'))
+      return
+    }
+    signal?.addEventListener('abort', handleAbort, { once: true })
 
     try {
       browserWindow = window.utools.createBrowserWindow(
@@ -841,6 +851,9 @@ async function pageExtractLongImages (templateName) {
         if (result) resolve(result)
         else reject(new Error('FLASH_NOTE_XHS:LONG_IMAGE_READ_FAILED|canvas-export'))
       }, 'image/png')
+    }).finally(() => {
+      canvas.width = 0
+      canvas.height = 0
     })
     const url = await new Promise((resolve, reject) => {
       const reader = new FileReader()
@@ -1403,7 +1416,7 @@ export async function generateXiaohongshuCards ({ title = '', content, editorMod
     trace.add('validation:passed')
     try {
       throwIfCancelled(signal)
-      browserWindow = await createXiaohongshuWindow(trace, windowTitle)
+      browserWindow = await createXiaohongshuWindow(trace, windowTitle, signal)
       throwIfCancelled(signal)
       trace.add('browser-window:hidden-for-generation')
 
