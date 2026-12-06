@@ -1,5 +1,7 @@
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
+const crypto = require('node:crypto')
 const http = require('node:http')
 const https = require('node:https')
 
@@ -335,6 +337,167 @@ function normalizePath (value) {
   return path.resolve(value)
 }
 
+const MAX_AUTHORIZED_RECENT_FILES = 50
+const MAX_AUTHORIZED_IMAGE_DIRS = 20
+let cachedLocalSecurityState = null
+
+function toComparablePathKey (filePath) {
+  const resolved = normalizePath(filePath)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+function getPluginLocalDataDir () {
+  const pluginLocalPath = window.utools?.getPluginLocalDataPath?.()
+  if (typeof pluginLocalPath === 'string' && pluginLocalPath.trim()) {
+    const resolved = path.resolve(pluginLocalPath.trim())
+    fs.mkdirSync(resolved, { recursive: true, mode: 0o700 })
+    return resolved
+  }
+  const basePath = window.utools?.getPath?.('userData') || window.utools?.getPath?.('temp') || os.tmpdir()
+  const fallbackDir = path.join(path.resolve(String(basePath)), 'flash-note-text-local')
+  fs.mkdirSync(fallbackDir, { recursive: true, mode: 0o700 })
+  return fallbackDir
+}
+
+function getOrCreateLocalCipherKey () {
+  const keyFile = path.join(getPluginLocalDataDir(), 'local-cipher-key.bin')
+  try {
+    if (fs.existsSync(keyFile)) {
+      const existing = fs.readFileSync(keyFile)
+      if (existing.length === 32) return existing
+    }
+  } catch {}
+  const key = crypto.randomBytes(32)
+  writeBufferAtomically(keyFile, key, 0o600)
+  return key
+}
+
+function encryptLocalSecret (plainText) {
+  const secret = typeof plainText === 'string' ? plainText.trim().slice(0, 4000) : ''
+  if (!secret) return null
+  const key = getOrCreateLocalCipherKey()
+  const iv = crypto.randomBytes(12)
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv)
+  const encrypted = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()])
+  const tag = cipher.getAuthTag()
+  return {
+    v: 1,
+    iv: iv.toString('base64'),
+    tag: tag.toString('base64'),
+    data: encrypted.toString('base64')
+  }
+}
+
+function decryptLocalSecret (record) {
+  if (!record || typeof record !== 'object' || record.v !== 1) return ''
+  try {
+    const key = getOrCreateLocalCipherKey()
+    const iv = Buffer.from(String(record.iv || ''), 'base64')
+    const tag = Buffer.from(String(record.tag || ''), 'base64')
+    const data = Buffer.from(String(record.data || ''), 'base64')
+    if (iv.length !== 12 || tag.length !== 16) return ''
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv)
+    decipher.setAuthTag(tag)
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8')
+  } catch {
+    return ''
+  }
+}
+
+function sanitizeAuthorizedPathList (items, maxCount) {
+  if (!Array.isArray(items)) return []
+  const seen = new Set()
+  const result = []
+  for (const item of items) {
+    if (typeof item !== 'string' || !item.trim()) continue
+    try {
+      const normalized = normalizePath(item)
+      const key = toComparablePathKey(normalized)
+      if (!seen.has(key)) {
+        seen.add(key)
+        result.push(normalized)
+        if (result.length >= maxCount) break
+      }
+    } catch {}
+  }
+  return result
+}
+
+function loadLocalSecurityState () {
+  if (cachedLocalSecurityState) return cachedLocalSecurityState
+  const statePath = path.join(getPluginLocalDataDir(), 'local-security-state.json')
+  let parsed = null
+  try {
+    if (fs.existsSync(statePath)) {
+      parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+    }
+  } catch {}
+  const directAiRaw = parsed?.directAi && typeof parsed.directAi === 'object' ? parsed.directAi : {}
+  const imageDirectories = sanitizeAuthorizedPathList(parsed?.imageDirectories, MAX_AUTHORIZED_IMAGE_DIRS)
+  let selectedImageDirectory = ''
+  if (typeof parsed?.selectedImageDirectory === 'string' && parsed.selectedImageDirectory.trim()) {
+    try {
+      const candidate = normalizePath(parsed.selectedImageDirectory)
+      const candidateKey = toComparablePathKey(candidate)
+      if (imageDirectories.some(dir => toComparablePathKey(dir) === candidateKey)) {
+        selectedImageDirectory = candidate
+      }
+    } catch {}
+  }
+  cachedLocalSecurityState = {
+    recentFiles: sanitizeAuthorizedPathList(parsed?.recentFiles, MAX_AUTHORIZED_RECENT_FILES),
+    imageDirectories,
+    selectedImageDirectory,
+    directAi: {
+      enabled: Boolean(directAiRaw.enabled),
+      baseUrl: typeof directAiRaw.baseUrl === 'string' ? directAiRaw.baseUrl.trim().slice(0, 2000) : '',
+      model: typeof directAiRaw.model === 'string' ? directAiRaw.model.trim().slice(0, 200) : '',
+      encryptedApiKey: directAiRaw.encryptedApiKey && typeof directAiRaw.encryptedApiKey === 'object'
+        ? directAiRaw.encryptedApiKey
+        : null
+    }
+  }
+  return cachedLocalSecurityState
+}
+
+function persistLocalSecurityState () {
+  const state = loadLocalSecurityState()
+  const statePath = path.join(getPluginLocalDataDir(), 'local-security-state.json')
+  writeBufferAtomically(statePath, Buffer.from(JSON.stringify(state), 'utf8'), 0o600)
+}
+
+function rememberAuthorizedFile (filePath) {
+  const normalized = normalizePath(filePath)
+  const state = loadLocalSecurityState()
+  state.recentFiles = sanitizeAuthorizedPathList([normalized, ...state.recentFiles], MAX_AUTHORIZED_RECENT_FILES)
+  persistLocalSecurityState()
+  return normalized
+}
+
+function isAuthorizedReadFile (filePath) {
+  try {
+    const targetKey = toComparablePathKey(filePath)
+    return loadLocalSecurityState().recentFiles.some(item => toComparablePathKey(item) === targetKey)
+  } catch {
+    return false
+  }
+}
+
+function assertAuthorizedReadFile (filePath) {
+  if (!isAuthorizedReadFile(filePath)) {
+    throw fileError('UNAUTHORIZED_PATH', '未授权读取该路径，请先通过打开文件对话框选择文件')
+  }
+}
+
+function rememberAuthorizedImageDirectory (directoryPath) {
+  const normalized = normalizePath(directoryPath)
+  const state = loadLocalSecurityState()
+  state.imageDirectories = sanitizeAuthorizedPathList([normalized, ...state.imageDirectories], MAX_AUTHORIZED_IMAGE_DIRS)
+  state.selectedImageDirectory = normalized
+  persistLocalSecurityState()
+  return normalized
+}
+
 function getLineEndingInfo (text) {
   let crlf = 0
   let lf = 0
@@ -399,6 +562,7 @@ function hasUsableLineEndingMap (text, lineEndingMap) {
 
 function readFile (filename, forcedEncoding = '') {
   const filePath = normalizePath(filename)
+  assertAuthorizedReadFile(filePath)
   const stat = fs.statSync(filePath)
   if (!stat.isFile()) throw fileError('NOT_A_FILE', '所选路径不是文件')
   if (stat.size > MAX_FILE_BYTES) {
@@ -447,9 +611,9 @@ function prepareFileBuffer (content, encoding, lineEnding, options = {}) {
   }
 }
 
-function writeBufferAtomically (filePath, buffer) {
+function writeBufferAtomically (filePath, buffer, mode) {
   const temporaryPath = `${filePath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-  fs.writeFileSync(temporaryPath, buffer)
+  fs.writeFileSync(temporaryPath, buffer, mode ? { mode } : undefined)
   try {
     fs.renameSync(temporaryPath, filePath)
   } catch (error) {
@@ -515,9 +679,12 @@ async function saveTextFile (defaultPath, editorMode, dialogCopy, content, encod
   const copy = normalizeFileDialogCopy(dialogCopy)
   const codeExtension = typeof options.codeExtension === 'string' && /^[a-z0-9]+$/i.test(options.codeExtension) ? options.codeExtension : 'txt'
   const codeLanguage = typeof options.codeLanguage === 'string' && options.codeLanguage.trim() ? options.codeLanguage.trim() : copy.textFiles
+  const safeDefaultPath = typeof defaultPath === 'string' && defaultPath.trim() && isAuthorizedReadFile(defaultPath)
+    ? normalizePath(defaultPath)
+    : path.join(getDefaultImageSaveDirectory(), `${copy.defaultName}.${editorMode === 'markdown' ? 'md' : editorMode === 'code' ? codeExtension : 'txt'}`)
   const filePath = window.utools?.showSaveDialog({
     title: copy.saveTitle,
-    defaultPath: defaultPath || path.join(window.utools?.getPath?.('downloads') || '', `${copy.defaultName}.${editorMode === 'markdown' ? 'md' : editorMode === 'code' ? codeExtension : 'txt'}`),
+    defaultPath: safeDefaultPath,
     buttonLabel: copy.saveButton,
     filters: editorMode === 'markdown'
       ? [{ name: 'Markdown', extensions: ['md', 'markdown'] }, { name: copy.allFiles, extensions: ['*'] }]
@@ -527,7 +694,9 @@ async function saveTextFile (defaultPath, editorMode, dialogCopy, content, encod
   })
   restoreMainWindowAfterDialog()
   if (!filePath) return null
-  return writePreparedFile(filePath, prepared)
+  const saved = writePreparedFile(filePath, prepared)
+  rememberAuthorizedFile(saved.path)
+  return saved
 }
 
 window.fileServices = {
@@ -536,7 +705,6 @@ window.fileServices = {
   detectEncoding,
   getEncodingLossDetails,
   readFile,
-  writeFile,
   saveTextFile,
   prepareFileDialog,
   chooseOpenFile: async (dialogCopy) => {
@@ -548,7 +716,8 @@ window.fileServices = {
       filters: [{ name: copy.textFiles, extensions: TEXT_EXTENSIONS }, { name: copy.allFiles, extensions: ['*'] }]
     })
     restoreMainWindowAfterDialog()
-    return filePaths?.[0] || ''
+    const selected = filePaths?.[0] || ''
+    return selected ? rememberAuthorizedFile(selected) : ''
   },
   chooseImageFile: async (dialogCopy = {}) => {
     if (!(await prepareFileDialog(dialogCopy?.detachRequired))) return null
@@ -575,20 +744,6 @@ window.fileServices = {
       width: prepared.width,
       height: prepared.height
     }
-  },
-  chooseSaveFile: async (defaultPath, editorMode = 'text', dialogCopy) => {
-    if (!(await prepareFileDialog(dialogCopy?.detachRequired))) return ''
-    const copy = normalizeFileDialogCopy(dialogCopy)
-    const filePath = window.utools?.showSaveDialog({
-      title: copy.saveTitle,
-      defaultPath: defaultPath || path.join(window.utools?.getPath?.('downloads') || '', `${copy.defaultName}.${editorMode === 'markdown' ? 'md' : 'txt'}`),
-      buttonLabel: copy.saveButton,
-      filters: editorMode === 'markdown'
-        ? [{ name: 'Markdown', extensions: ['md', 'markdown'] }, { name: copy.allFiles, extensions: ['*'] }]
-        : [{ name: copy.textFiles, extensions: ['txt'] }, { name: copy.allFiles, extensions: ['*'] }]
-    })
-    restoreMainWindowAfterDialog()
-    return filePath || ''
   }
 }
 
@@ -616,11 +771,62 @@ function getPngPagePath (filePath, pageIndex, pageCount) {
 }
 
 function getDefaultImageSaveDirectory () {
-  return path.resolve(window.utools?.getPath?.('downloads') || process.cwd())
+  const downloads = window.utools?.getPath?.('downloads')
+  return path.resolve(typeof downloads === 'string' && downloads.trim() ? downloads : path.join(os.homedir(), 'Downloads'))
+}
+
+function isAuthorizedImageSaveDirectory (directoryPath) {
+  try {
+    const dirKey = toComparablePathKey(directoryPath)
+    if (dirKey === toComparablePathKey(getDefaultImageSaveDirectory())) return true
+    return loadLocalSecurityState().imageDirectories.some(item => toComparablePathKey(item) === dirKey)
+  } catch {
+    return false
+  }
+}
+
+function getSelectedImageSaveDirectory () {
+  const selected = loadLocalSecurityState().selectedImageDirectory
+  return selected && isAuthorizedImageSaveDirectory(selected) ? selected : ''
+}
+
+function resetSelectedImageSaveDirectory () {
+  const state = loadLocalSecurityState()
+  state.selectedImageDirectory = ''
+  persistLocalSecurityState()
+  return ''
+}
+
+function syncSelectedImageSaveDirectory (directoryPath) {
+  const state = loadLocalSecurityState()
+  if (typeof directoryPath !== 'string' || !directoryPath.trim()) {
+    state.selectedImageDirectory = ''
+    persistLocalSecurityState()
+    return ''
+  }
+  try {
+    const candidateKey = toComparablePathKey(directoryPath)
+    const matched = state.imageDirectories.find(item => toComparablePathKey(item) === candidateKey)
+    if (matched) {
+      state.selectedImageDirectory = matched
+      persistLocalSecurityState()
+      return matched
+    }
+  } catch {}
+  return getSelectedImageSaveDirectory()
 }
 
 function resolveImageSaveDirectory (value) {
-  const directory = normalizePath(typeof value === 'string' && value.trim() ? value : getDefaultImageSaveDirectory())
+  let directory
+  if (typeof value === 'string' && value.trim()) {
+    const candidate = normalizePath(value.trim())
+    if (!isAuthorizedImageSaveDirectory(candidate)) {
+      throw fileError('UNAUTHORIZED_PATH', '未授权的图片保存目录，请在设置中重新选择文件夹')
+    }
+    directory = candidate
+  } else {
+    directory = getSelectedImageSaveDirectory() || getDefaultImageSaveDirectory()
+  }
   fs.mkdirSync(directory, { recursive: true })
   if (!fs.statSync(directory).isDirectory()) throw new Error('图片保存位置不是文件夹')
   return directory
@@ -913,16 +1119,56 @@ function directAiError (code, message, status) {
   return error
 }
 
-function directApiEndpoint (baseUrl, operation) {
+function normalizeDirectAiBaseUrl (rawUrl) {
+  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim().slice(0, 2000) : ''
+  if (!trimmed) return ''
   let endpoint
   try {
-    endpoint = new URL(String(baseUrl || '').trim())
+    endpoint = new URL(trimmed)
   } catch {
     throw directAiError('AI_DIRECT_CONFIG', '直连 API 地址必须是完整的 HTTP（S）地址。')
   }
   if (endpoint.protocol !== 'http:' && endpoint.protocol !== 'https:') {
     throw directAiError('AI_DIRECT_CONFIG', '直连 API 地址必须使用 HTTP 或 HTTPS 协议。')
   }
+  if (!endpoint.hostname || endpoint.username || endpoint.password) {
+    throw directAiError('AI_DIRECT_CONFIG', '直连 API 地址格式无效，不得在 URL 中包含账号或密码。')
+  }
+  return trimmed
+}
+
+function getDirectAiConfig () {
+  const state = loadLocalSecurityState()
+  return {
+    enabled: Boolean(state.directAi.enabled),
+    baseUrl: state.directAi.baseUrl || '',
+    apiKey: decryptLocalSecret(state.directAi.encryptedApiKey),
+    model: state.directAi.model || ''
+  }
+}
+
+function saveDirectAiConfig (nextConfig = {}) {
+  const state = loadLocalSecurityState()
+  const enabled = Boolean(nextConfig?.enabled)
+  const baseUrl = typeof nextConfig?.baseUrl === 'string' ? nextConfig.baseUrl.trim().slice(0, 2000) : ''
+  const model = typeof nextConfig?.model === 'string' ? nextConfig.model.trim().slice(0, 200) : ''
+  const apiKey = typeof nextConfig?.apiKey === 'string' ? nextConfig.apiKey.trim().slice(0, 4000) : ''
+  state.directAi = {
+    enabled,
+    baseUrl,
+    model,
+    encryptedApiKey: encryptLocalSecret(apiKey)
+  }
+  persistLocalSecurityState()
+  return { enabled, baseUrl, apiKey, model }
+}
+
+function directApiEndpoint (baseUrl, operation) {
+  const validatedBaseUrl = normalizeDirectAiBaseUrl(baseUrl)
+  if (!validatedBaseUrl) {
+    throw directAiError('AI_DIRECT_CONFIG', '直连 API 地址不能为空。')
+  }
+  const endpoint = new URL(validatedBaseUrl)
   const pathname = endpoint.pathname.replace(/\/+$/, '')
   const rootMatch = pathname.match(/^(.*)\/(?:chat\/completions|images\/(?:generations|edits))$/i)
   const root = rootMatch ? rootMatch[1] : pathname
@@ -974,10 +1220,42 @@ function createMultipartImagePayload ({ model, prompt, referenceDataUrl }) {
   }
 }
 
-function createDirectAiRequest ({ config, request, image }) {
-  const baseUrl = String(config?.baseUrl || '').trim()
-  const apiKey = String(config?.apiKey || '').trim()
-  const model = String(request?.model || config?.model || '').trim()
+const ALLOWED_DIRECT_REQUEST_KEYS = [
+  'messages',
+  'temperature',
+  'top_p',
+  'max_tokens',
+  'max_completion_tokens',
+  'n',
+  'size',
+  'quality',
+  'style',
+  'response_format',
+  'modalities'
+]
+
+function sanitizeDirectChatBody (request, model) {
+  const payload = {}
+  if (request && typeof request === 'object' && !Array.isArray(request)) {
+    for (const key of ALLOWED_DIRECT_REQUEST_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(request, key) && request[key] !== undefined) {
+        payload[key] = request[key]
+      }
+    }
+  }
+  payload.model = model
+  payload.stream = false
+  return payload
+}
+
+function createDirectAiRequest ({ request, image }) {
+  const savedConfig = getDirectAiConfig()
+  if (!savedConfig.enabled) {
+    throw directAiError('AI_DIRECT_CONFIG', '直连 API 未启用。')
+  }
+  const baseUrl = String(savedConfig.baseUrl || '').trim()
+  const apiKey = String(savedConfig.apiKey || '').trim()
+  const model = String(savedConfig.model || request?.model || '').trim()
   if (!baseUrl || !model) {
     throw directAiError('AI_DIRECT_CONFIG', '直连 API 地址和模型不能为空。')
   }
@@ -1000,7 +1278,7 @@ function createDirectAiRequest ({ config, request, image }) {
       apiKey
     }
   }
-  const body = { ...(request || {}), model, stream: false }
+  const body = sanitizeDirectChatBody(request, model)
   return {
     endpoint: directApiEndpoint(baseUrl, 'chat/completions'),
     body: Buffer.from(JSON.stringify(body), 'utf8'),
@@ -1116,6 +1394,8 @@ function directAiRequest (input) {
 }
 
 window.aiServices = {
+  getDirectConfig: getDirectAiConfig,
+  saveDirectConfig: saveDirectAiConfig,
   request: directAiRequest
 }
 
@@ -1129,11 +1409,14 @@ function copyPngBufferToClipboard (buffer) {
 
 window.imageServices = {
   getDefaultSaveDirectory: getDefaultImageSaveDirectory,
+  getSaveDirectory: getSelectedImageSaveDirectory,
+  resetSaveDirectory: resetSelectedImageSaveDirectory,
+  syncSaveDirectory: syncSelectedImageSaveDirectory,
   chooseSaveDirectory: async (currentDirectory, title = '选择图片保存文件夹', detachMessage) => {
     if (!(await prepareFileDialog(detachMessage))) return ''
-    let defaultPath = getDefaultImageSaveDirectory()
+    let defaultPath = getSelectedImageSaveDirectory() || getDefaultImageSaveDirectory()
     try {
-      if (typeof currentDirectory === 'string' && currentDirectory.trim() && fs.statSync(path.resolve(currentDirectory)).isDirectory()) {
+      if (typeof currentDirectory === 'string' && currentDirectory.trim() && isAuthorizedImageSaveDirectory(currentDirectory) && fs.statSync(path.resolve(currentDirectory)).isDirectory()) {
         defaultPath = path.resolve(currentDirectory)
       }
     } catch {}
@@ -1143,7 +1426,8 @@ window.imageServices = {
       properties: ['openDirectory', 'createDirectory']
     })
     restoreMainWindowAfterDialog()
-    return paths?.[0] || ''
+    const selected = paths?.[0] || ''
+    return selected ? rememberAuthorizedImageDirectory(selected) : ''
   },
   savePngPages: async (defaultName, pages, saveDirectory) => {
     if (!Array.isArray(pages) || pages.length === 0) throw new Error('没有可保存的 PNG 图片')

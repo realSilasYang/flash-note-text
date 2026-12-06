@@ -10,10 +10,9 @@ export const CODE_IMAGE_EXPORT_SCALES = Object.freeze([2, 4, 6])
 export const CODE_IMAGE_FONTS = Object.freeze([
   { id: 'theme', family: '' },
   { id: 'jetbrains-mono', family: '"JetBrains Mono", "Cascadia Code", Consolas, monospace' },
-  { id: 'geist-mono', family: 'Geist Mono, "Cascadia Mono", Consolas, monospace' },
+  { id: 'geist-mono', family: '"Geist Mono", "SFMono-Regular", "Cascadia Mono", Consolas, monospace' },
   { id: 'ibm-plex-mono', family: '"IBM Plex Mono", Consolas, monospace' },
-  { id: 'fira-code', family: '"Fira Code", "Cascadia Code", Consolas, monospace' },
-  { id: 'soehne-mono', family: '"Söhne Mono", "SFMono-Regular", Consolas, monospace' }
+  { id: 'fira-code', family: '"Fira Code", "Cascadia Code", Consolas, monospace' }
 ])
 
 const CSS_VARIABLE_THEME = {

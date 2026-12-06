@@ -80,10 +80,7 @@ const SHARE_STUDIO_CONFETTI_OPTIONS = Object.freeze({ zIndex: 1500 })
 function directImageAiConnection (settings) {
   if (!settings?.aiDirectEnabled) return null
   return {
-    enabled: true,
-    baseUrl: settings.aiDirectBaseUrl,
-    apiKey: settings.aiDirectApiKey,
-    model: settings.aiDirectModel
+    enabled: true
   }
 }
 

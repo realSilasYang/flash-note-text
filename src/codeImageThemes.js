@@ -191,7 +191,7 @@ const CODE_IMAGE_THEMES = {
       to: "#000",
     },
     partner: true,
-    font: "soehne-mono",
+    font: "geist-mono",
     lineNumbers: true,
     syntax: {
       light: convertToShikiTheme({

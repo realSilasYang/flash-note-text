@@ -1,5 +1,5 @@
 import { forwardRef, memo, useEffect, useMemo, useRef, useState } from 'react'
-import { getCodeImageThemeStyle, highlightCodeForImage, updateCodeIndentation } from '../codeImage'
+import { CODE_IMAGE_FONTS, getCodeImageThemeStyle, highlightCodeForImage, updateCodeIndentation } from '../codeImage'
 import { getCodeImageTheme } from '../codeImageThemes'
 import { t } from '../locales'
 import './codeImageStudio.less'
@@ -206,13 +206,7 @@ const CodeImageCanvas = forwardRef(function CodeImageCanvas ({
   const selectedFont = font === 'theme' ? theme.font || 'jetbrains-mono' : font
   const fontFamily = font === 'theme'
     ? themeStyle['--code-image-font']
-    : ({
-        'jetbrains-mono': '"JetBrains Mono", "Cascadia Code", Consolas, monospace',
-        'geist-mono': 'Geist Mono, "Cascadia Mono", Consolas, monospace',
-        'ibm-plex-mono': '"IBM Plex Mono", Consolas, monospace',
-        'fira-code': '"Fira Code", "Cascadia Code", Consolas, monospace',
-        'soehne-mono': '"Söhne Mono", "SFMono-Regular", Consolas, monospace'
-      })[font] || themeStyle['--code-image-font']
+    : CODE_IMAGE_FONTS.find(item => item.id === font && item.family)?.family || themeStyle['--code-image-font']
   const fontWeight = selectedFont === 'jetbrains-mono' || selectedFont === 'ibm-plex-mono' ? 500 : 400
   const transparentBackground = !showBackground
   const frameStyle = transparentBackground

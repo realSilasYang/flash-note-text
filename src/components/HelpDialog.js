@@ -101,10 +101,9 @@ function HelpDialog ({ isDark, language, onClose, onDonationThanks, onStartGuide
     { templates: ['telegraph'], body: 'Georgia → Cambria → Times New Roman → Noto Serif SC → Songti SC', heading: 'Lucida Grande → System UI → PingFang SC → Microsoft YaHei' }
   ]
   const codeFontChains = [
-    { themes: ['vercel', 'rabbit', 'clerk'], font: 'Geist Mono' },
+    { themes: ['vercel', 'rabbit', 'clerk', 'openai'], font: 'Geist Mono' },
     { themes: ['supabase'], font: 'IBM Plex Mono' },
     { themes: ['tailwind'], font: 'Fira Code' },
-    { themes: ['openai'], font: 'Söhne Mono' },
     { label: t(language, 'help.otherCodeThemes'), font: 'JetBrains Mono' }
   ]
   const socialFontChains = [

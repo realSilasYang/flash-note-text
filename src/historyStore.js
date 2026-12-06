@@ -182,14 +182,139 @@ export function normalizeSettings (value) {
   return { themeMode, language, interfaceFont, contentFont, historyLimitMode, maxHistory, historyMaxAgeDays, autoSaveEntries, wordWrap, zoom, editorMode, codeLanguage, sidebarShortcut, rememberSidebarState, startupBehavior, imageSaveDirectory, aiModel, aiDirectEnabled, aiDirectBaseUrl, aiDirectApiKey, aiDirectModel, aiFormattingPrompt, aiImageGenerationPrompt }
 }
 
+const LOCAL_ONLY_SETTING_KEYS = Object.freeze([
+  'imageSaveDirectory',
+  'aiDirectEnabled',
+  'aiDirectBaseUrl',
+  'aiDirectApiKey',
+  'aiDirectModel'
+])
+
+let memoryDirectAiConfig = {
+  enabled: DEFAULT_SETTINGS.aiDirectEnabled,
+  baseUrl: DEFAULT_SETTINGS.aiDirectBaseUrl,
+  apiKey: DEFAULT_SETTINGS.aiDirectApiKey,
+  model: DEFAULT_SETTINGS.aiDirectModel
+}
+
+function getLocalDirectAiServices () {
+  if (typeof window !== 'undefined' && window.aiServices) return window.aiServices
+  if (typeof globalThis !== 'undefined' && globalThis.aiServices) return globalThis.aiServices
+  return null
+}
+
+function getLocalImageServices () {
+  if (typeof window !== 'undefined' && window.imageServices) return window.imageServices
+  if (typeof globalThis !== 'undefined' && globalThis.imageServices) return globalThis.imageServices
+  return null
+}
+
+function stripLocalOnlySettings (settings) {
+  const synced = { ...settings }
+  for (const key of LOCAL_ONLY_SETTING_KEYS) {
+    delete synced[key]
+  }
+  return synced
+}
+
+function readLocalDirectAiSettings () {
+  const service = getLocalDirectAiServices()
+  if (typeof service?.getDirectConfig === 'function') {
+    const config = service.getDirectConfig()
+    return {
+      aiDirectEnabled: Boolean(config?.enabled),
+      aiDirectBaseUrl: typeof config?.baseUrl === 'string' ? config.baseUrl : '',
+      aiDirectApiKey: typeof config?.apiKey === 'string' ? config.apiKey : '',
+      aiDirectModel: typeof config?.model === 'string' ? config.model : ''
+    }
+  }
+  return {
+    aiDirectEnabled: Boolean(memoryDirectAiConfig.enabled),
+    aiDirectBaseUrl: memoryDirectAiConfig.baseUrl || '',
+    aiDirectApiKey: memoryDirectAiConfig.apiKey || '',
+    aiDirectModel: memoryDirectAiConfig.model || ''
+  }
+}
+
+function writeLocalDirectAiSettings (settings) {
+  const payload = {
+    enabled: Boolean(settings?.aiDirectEnabled),
+    baseUrl: typeof settings?.aiDirectBaseUrl === 'string' ? settings.aiDirectBaseUrl : '',
+    apiKey: typeof settings?.aiDirectApiKey === 'string' ? settings.aiDirectApiKey : '',
+    model: typeof settings?.aiDirectModel === 'string' ? settings.aiDirectModel : ''
+  }
+  const service = getLocalDirectAiServices()
+  if (typeof service?.saveDirectConfig === 'function') {
+    const saved = service.saveDirectConfig(payload)
+    return {
+      aiDirectEnabled: Boolean(saved?.enabled),
+      aiDirectBaseUrl: typeof saved?.baseUrl === 'string' ? saved.baseUrl : '',
+      aiDirectApiKey: typeof saved?.apiKey === 'string' ? saved.apiKey : '',
+      aiDirectModel: typeof saved?.model === 'string' ? saved.model : ''
+    }
+  }
+  memoryDirectAiConfig = payload
+  return {
+    aiDirectEnabled: payload.enabled,
+    aiDirectBaseUrl: payload.baseUrl,
+    aiDirectApiKey: payload.apiKey,
+    aiDirectModel: payload.model
+  }
+}
+
 export function loadSettings (utools) {
-  return normalizeSettings(utools.dbStorage.getItem(SETTINGS_KEY))
+  const raw = parseStoredValue(utools.dbStorage.getItem(SETTINGS_KEY))
+  let localDirect = readLocalDirectAiSettings()
+  if (raw && typeof raw === 'object' && LOCAL_ONLY_SETTING_KEYS.some(key => Object.prototype.hasOwnProperty.call(raw, key))) {
+    const hasExistingLocalDirect = Boolean(
+      localDirect.aiDirectEnabled ||
+      localDirect.aiDirectBaseUrl ||
+      localDirect.aiDirectApiKey ||
+      localDirect.aiDirectModel
+    )
+    const hasLegacyDirect = Boolean(
+      raw.aiDirectEnabled ||
+      raw.aiDirectBaseUrl ||
+      raw.aiDirectApiKey ||
+      raw.aiDirectModel
+    )
+    if (!hasExistingLocalDirect && hasLegacyDirect) {
+      const legacyNormalized = normalizeSettings(raw)
+      localDirect = writeLocalDirectAiSettings(legacyNormalized)
+    }
+    try {
+      utools.dbStorage.setItem(SETTINGS_KEY, stripLocalOnlySettings(normalizeSettings(raw)))
+    } catch {}
+  }
+  const imageServices = getLocalImageServices()
+  const localImageSaveDirectory = typeof imageServices?.getSaveDirectory === 'function'
+    ? imageServices.getSaveDirectory()
+    : ''
+  return normalizeSettings({
+    ...(raw && typeof raw === 'object' ? stripLocalOnlySettings(raw) : raw),
+    ...localDirect,
+    imageSaveDirectory: localImageSaveDirectory
+  })
 }
 
 export function saveSettings (utools, settings) {
   const normalized = normalizeSettings(settings)
-  utools.dbStorage.setItem(SETTINGS_KEY, normalized)
-  return normalized
+  const savedDirect = writeLocalDirectAiSettings(normalized)
+  const imageServices = getLocalImageServices()
+  let savedImageDirectory = normalized.imageSaveDirectory
+  if (!savedImageDirectory) {
+    imageServices?.resetSaveDirectory?.()
+    savedImageDirectory = ''
+  } else if (typeof imageServices?.syncSaveDirectory === 'function') {
+    savedImageDirectory = imageServices.syncSaveDirectory(savedImageDirectory)
+  }
+  const merged = normalizeSettings({
+    ...normalized,
+    ...savedDirect,
+    imageSaveDirectory: savedImageDirectory
+  })
+  utools.dbStorage.setItem(SETTINGS_KEY, stripLocalOnlySettings(merged))
+  return merged
 }
 
 function sortHistory (history) {

@@ -26,7 +26,6 @@ export const host = {
       }
       try {
         const operation = service.request({
-          config: direct,
           request: options,
           image: direct.image || null
         })

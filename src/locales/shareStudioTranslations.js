@@ -3,8 +3,7 @@ const fontNames = {
   'jetbrains-mono': 'JetBrains Mono',
   'geist-mono': 'Geist Mono',
   'ibm-plex-mono': 'IBM Plex Mono',
-  'fira-code': 'Fira Code',
-  'soehne-mono': 'Söhne Mono'
+  'fira-code': 'Fira Code'
 }
 
 const themeNames = {
