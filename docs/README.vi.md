@@ -21,7 +21,7 @@ Nếu Flash Note Text giúp bạn tiết kiệm thời gian ghi chú, định d�
 
 - Ba chế độ văn bản thuần, Markdown và mã nguồn; hiển thị mã trong vùng đánh dấu Markdown và hiển thị kết quả bên ngoài vùng đó.
 - Lịch sử, tự động lưu, khôi phục bản nháp, tìm kiếm, xem trước, đổi tên, xóa và sắp xếp.
-- Làm sạch xuống dòng, khoảng trắng, ký tự thoát, số trích dẫn, liên kết, dấu câu và khoảng cách CJK/Latin.
+- Làm sạch xuống dòng, khoảng trắng, ký tự thoát, cú pháp Markdown, liên kết, dấu câu và khoảng cách CJK/Latin.
 - Chọn ngôn ngữ mã tự động hoặc thủ công với CodeMirror và Shiki.
 - Hỗ trợ UTF-8/16/32, GBK, GB18030, Big5, Shift_JIS, EUC-KR, Windows-1252 và Latin-1.
 - Tạo ảnh ghi chú, mã nguồn, Xiaohongshu, Zhihu, WeChat và X.

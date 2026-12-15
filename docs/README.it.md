@@ -21,7 +21,7 @@ Se Flash Note Text ti fa risparmiare tempo per annotare, formattare o condivider
 
 - Modalità testo semplice, Markdown e codice; dentro la marcatura Markdown mostra il sorgente, fuori mostra il risultato renderizzato.
 - Cronologia, salvataggio automatico, recupero delle bozze, ricerca, anteprima, rinomina, eliminazione e riordino.
-- Pulizia di interruzioni di riga, spazi, escape, numeri di citazione, collegamenti, punteggiatura e spazi CJK/latini.
+- Pulizia di interruzioni di riga, spazi, escape, sintassi Markdown, collegamenti, punteggiatura e spazi CJK/latini.
 - Selezione automatica o manuale del linguaggio con CodeMirror e Shiki.
 - Supporto per UTF-8/16/32, GBK, GB18030, Big5, Shift_JIS, EUC-KR, Windows-1252 e Latin-1.
 - Immagini per note, codice, Xiaohongshu, Zhihu, WeChat e X.

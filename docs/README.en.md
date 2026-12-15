@@ -21,7 +21,7 @@ If Flash Note Text saves you time when capturing, formatting, or sharing text, y
 
 - Plain text, Markdown, and code modes with source view inside Markdown markup and rendered view outside it.
 - History entries, optional auto-save, draft recovery, cursor position recovery, search, preview, rename, delete, and reorder.
-- Text formatting for line breaks, whitespace, escapes, citation numbers, links, punctuation, and CJK/Latin spacing.
+- Text formatting for line breaks, whitespace, escapes, Markdown syntax, links, punctuation, and CJK/Latin spacing.
 - Code highlighting with automatic or manual language selection through CodeMirror and Shiki.
 - UTF-8/16/32, GBK, GB18030, Big5, Shift_JIS, EUC-KR, Windows-1252, and Latin-1 file support.
 - Note, code, Xiaohongshu, Zhihu, WeChat, and X image sharing studios.

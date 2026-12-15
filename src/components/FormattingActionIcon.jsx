@@ -101,8 +101,49 @@ function PunctuationIcon ({ kind }) {
   )
 }
 
+function MarkdownClearIcon () {
+  return (
+    <Box component="span" data-formatting-icon="removeMarkdown" sx={iconBoxSx}>
+      <SvgIcon viewBox="0 0 24 24" sx={{ fontSize: '20px !important' }}>
+        <path
+          d="M8.5 5.5H20a2 2 0 0 1 2 2v9a2 2 0 0 1-.8 1.6M2.8 5.9A2 2 0 0 0 2 7.5v9a2 2 0 0 0 2 2h11.5"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.75"
+        />
+        <path
+          d="M5.2 15.2V9.3l2.6 2.9.7-.8M10.4 13.4v1.8"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.75"
+        />
+        <path
+          d="M17 8.7v5.5m-1.9-2 1.9 2.1 1.9-2.1"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.75"
+        />
+        <path
+          d="M3.25 3.25 20.75 20.75"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeWidth="1.8"
+        />
+      </SvgIcon>
+    </Box>
+  )
+}
+
 export default function FormattingActionIcon ({ kind }) {
   if (kind === 'escapedBreaks') return <EscapedBreakIcon />
+  if (kind === 'removeMarkdown') return <MarkdownClearIcon />
   if (kind === 'removeWhitespace' || kind === 'removeHalfwidthSpaces') return <WhitespaceDeleteIcon kind={kind} />
   if (kind === 'removeBlankLines') return <BlankLinesDeleteIcon />
   if (kind === 'spaceCjkLatin') return <TextSpacingIcon />

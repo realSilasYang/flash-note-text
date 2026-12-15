@@ -21,7 +21,7 @@ Se o Flash Note Text lhe poupa tempo ao registar, formatar ou partilhar texto, p
 
 - Modos de texto simples, Markdown e código; mostra o código-fonte dentro da marcação Markdown e o resultado renderizado fora dela.
 - Histórico, gravação automática, recuperação de rascunhos, pesquisa, pré-visualização, renomeação, eliminação e ordenação.
-- Limpeza de quebras de linha, espaços, escapes, números de citação, ligações, pontuação e espaçamento CJK/latino.
+- Limpeza de quebras de linha, espaços, escapes, sintaxe Markdown, ligações, pontuação e espaçamento CJK/latino.
 - Seleção automática ou manual da linguagem de código com CodeMirror e Shiki.
 - Suporte para UTF-8/16/32, GBK, GB18030, Big5, Shift_JIS, EUC-KR, Windows-1252 e Latin-1.
 - Imagens de notas, código, Xiaohongshu, Zhihu, WeChat e X.

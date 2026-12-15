@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import FormatLineSpacingIcon from '@mui/icons-material/FormatLineSpacing'
-import FormatListNumberedOutlinedIcon from '@mui/icons-material/FormatListNumberedOutlined'
 import LinkOffOutlinedIcon from '@mui/icons-material/LinkOffOutlined'
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined'
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined'
@@ -23,11 +22,11 @@ import ShareTypeIcon from './ShareTypeIcon.jsx'
 const FORMATTING_ACTION_META = {
   reflowLines: { icon: <WrapTextIcon fontSize="small" />, light: '#2563A6', dark: '#78B7F0' },
   escapedBreaks: { icon: <FormattingActionIcon kind="escapedBreaks" />, light: '#157C7A', dark: '#62C7C1' },
-  removeWhitespace: { icon: <FormattingActionIcon kind="removeWhitespace" />, light: '#A5650B', dark: '#E7B45A' },
-  ghostCharactersToSpaces: { icon: <VisibilityOffOutlinedIcon fontSize="small" />, light: '#3D7B8F', dark: '#79C4D8' },
   removeHalfwidthSpaces: { icon: <FormattingActionIcon kind="removeHalfwidthSpaces" />, light: '#7356A8', dark: '#B9A0E6' },
+  ghostCharactersToSpaces: { icon: <VisibilityOffOutlinedIcon fontSize="small" />, light: '#3D7B8F', dark: '#79C4D8' },
+  removeMarkdown: { icon: <FormattingActionIcon kind="removeMarkdown" />, light: '#A44270', dark: '#E487B1' },
+  removeWhitespace: { icon: <FormattingActionIcon kind="removeWhitespace" />, light: '#A5650B', dark: '#E7B45A' },
   removeBlankLines: { icon: <FormattingActionIcon kind="removeBlankLines" />, light: '#B44F3B', dark: '#ED8B76' },
-  removeCitationNumbers: { icon: <FormatListNumberedOutlinedIcon fontSize="small" sx={{ transform: 'translateX(1px)' }} />, light: '#A44270', dark: '#E487B1' },
   removeLinks: { icon: <LinkOffOutlinedIcon fontSize="small" sx={{ transform: 'translateX(1px)' }} />, light: '#B15C24', dark: '#EDA06C' },
   spaceCjkLatin: { icon: <FormattingActionIcon kind="spaceCjkLatin" />, light: '#287A54', dark: '#75C99B' },
   punctuationToCjk: { icon: <FormattingActionIcon kind="punctuationToCjk" />, light: '#2E69A3', dark: '#79AFE2' },

@@ -21,7 +21,7 @@ Si Flash Note Text vous fait gagner du temps pour noter, mettre en forme ou part
 
 - Modes texte brut, Markdown et code ; le balisage Markdown s’affiche comme source dans sa portée et est rendu à l’extérieur.
 - Historique, sauvegarde automatique, récupération, recherche, aperçu, renommage, suppression et réorganisation.
-- Nettoyage des retours à la ligne, espaces, échappements, numéros de citation, liens, ponctuation et espaces CJK/latins.
+- Nettoyage des retours à la ligne, espaces, échappements, syntaxe Markdown, liens, ponctuation et espaces CJK/latins.
 - Sélection automatique ou manuelle du langage avec CodeMirror et Shiki.
 - Prise en charge de UTF-8/16/32, GBK, GB18030, Big5, Shift_JIS, EUC-KR, Windows-1252 et Latin-1.
 - Images de notes, de code, Xiaohongshu, Zhihu, WeChat et X.

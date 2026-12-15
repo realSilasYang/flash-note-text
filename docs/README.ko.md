@@ -21,7 +21,7 @@ Flash Note Text가 기록, 텍스트 정리와 이미지 공유에 드는 시간
 
 - 일반 텍스트, Markdown, 코드 모드. Markdown 마크업 안에서는 소스가 보이고 밖에서는 렌더링됩니다.
 - 기록, 자동 저장, 초안 복구, 검색, 미리보기, 이름 변경, 삭제, 순서 변경.
-- 줄바꿈, 공백, 이스케이프, 인용 번호, 링크, 문장 부호와 CJK/라틴 문자 간격 정리.
+- 줄바꿈, 공백, 이스케이프, Markdown 문법, 링크, 문장 부호와 CJK/라틴 문자 간격 정리.
 - CodeMirror와 Shiki를 이용한 코드 언어 자동 또는 수동 선택 및 구문 강조.
 - UTF-8/16/32, GBK, GB18030, Big5, Shift_JIS, EUC-KR, Windows-1252, Latin-1 지원.
 - 메모, 코드, Xiaohongshu, Zhihu, WeChat, X 공유 이미지 제작.

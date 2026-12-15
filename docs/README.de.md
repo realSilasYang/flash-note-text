@@ -21,7 +21,7 @@ Wenn Flash Note Text beim Erfassen, Formatieren oder Teilen von Text Zeit spart,
 
 - Klartext-, Markdown- und Code-Modus; innerhalb der Markdown-Auszeichnung wird der Quelltext angezeigt, außerhalb das gerenderte Ergebnis.
 - Verlauf, automatische Speicherung, Entwurfswiederherstellung, Suche, Vorschau, Umbenennen, Löschen und Sortieren.
-- Bereinigung von Zeilenumbrüchen, Leerzeichen, Escape-Zeichen, Zitatnummern, Links, Interpunktion und CJK/lateinischen Abständen.
+- Bereinigung von Zeilenumbrüchen, Leerzeichen, Escape-Zeichen, Markdown-Syntax, Links, Interpunktion und CJK/lateinischen Abständen.
 - Automatische oder manuelle Sprachauswahl mit CodeMirror und Shiki.
 - Unterstützung für UTF-8/16/32, GBK, GB18030, Big5, Shift_JIS, EUC-KR, Windows-1252 und Latin-1.
 - Bilder für Notizen, Code, Xiaohongshu, Zhihu, WeChat und X.

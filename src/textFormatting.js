@@ -1,11 +1,11 @@
 export const TEXT_FORMATTING_ACTIONS = Object.freeze([
   'reflowLines',
   'escapedBreaks',
-  'removeWhitespace',
-  'ghostCharactersToSpaces',
   'removeHalfwidthSpaces',
+  'ghostCharactersToSpaces',
+  'removeMarkdown',
+  'removeWhitespace',
   'removeBlankLines',
-  'removeCitationNumbers',
   'removeLinks',
   'spaceCjkLatin',
   'punctuationToCjk',
@@ -28,10 +28,12 @@ const HORIZONTAL_WHITESPACE = /[\p{Zs}\t\uFEFF\u200B\u2060]/gu
 const GHOST_CHARACTER_PATTERN = /[\u00A0\u00AD\u1680\u180E\u200B\u200C\u200E\u200F\u202A-\u202E\u202F\u205F\u2060-\u2064\u2066-\u2069\u3000\uFEFF]/gu
 const BLANK_LINE = /^[\p{White_Space}\p{Default_Ignorable_Code_Point}]*$/u
 const SPACE_SEPARATED_SCRIPT = /[\p{Script_Extensions=Latin}\p{Script_Extensions=Greek}\p{Script_Extensions=Cyrillic}\p{Script_Extensions=Armenian}\p{Script_Extensions=Hebrew}\p{Script_Extensions=Arabic}\p{Script_Extensions=Georgian}\p{Script_Extensions=Ethiopic}\p{Script_Extensions=Devanagari}\p{Script_Extensions=Bengali}\p{Script_Extensions=Gurmukhi}\p{Script_Extensions=Gujarati}\p{Script_Extensions=Oriya}\p{Script_Extensions=Tamil}\p{Script_Extensions=Telugu}\p{Script_Extensions=Kannada}\p{Script_Extensions=Malayalam}\p{Script_Extensions=Sinhala}]/u
-const CITATION_TOKEN_PATTERN = /(?:\[[ \t]*\p{Decimal_Number}+(?:[ \t]*(?:[-–—~至到,，、;；～‑−])[ \t]*\p{Decimal_Number}+)*[ \t]*\]|［[ \t]*\p{Decimal_Number}+(?:[ \t]*(?:[-–—~至到,，、;；～‑−])[ \t]*\p{Decimal_Number}+)*[ \t]*］|【[ \t]*\p{Decimal_Number}+(?:[ \t]*(?:[-–—~至到,，、;；～‑−])[ \t]*\p{Decimal_Number}+)*[ \t]*】|〔[ \t]*\p{Decimal_Number}+(?:[ \t]*(?:[-–—~至到,，、;；～‑−])[ \t]*\p{Decimal_Number}+)*[ \t]*〕|﹝[ \t]*\p{Decimal_Number}+(?:[ \t]*(?:[-–—~至到,，、;；～‑−])[ \t]*\p{Decimal_Number}+)*[ \t]*﹞|｟[ \t]*\p{Decimal_Number}+(?:[ \t]*(?:[-–—~至到,，、;；～‑−])[ \t]*\p{Decimal_Number}+)*[ \t]*｠)/gu
-const ASCII_CITATION_TOKEN_PATTERN = /^\[[ \t]*\p{Decimal_Number}+(?:[ \t]*(?:[-–—~至到,，、;；～‑−])[ \t]*\p{Decimal_Number}+)*[ \t]*\]$/u
-const CITATION_CLUSTER_GAP_PATTERN = /^[ \t]*(?:[,，、;；][ \t]*)?$/u
-const DUPLICATE_SENTENCE_PUNCTUATION = new Set(['.', '。', '!', '！', '?', '？'])
+const ASCII_PUNCTUATION = /^[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]$/
+const TABLE_DELIMITER_LINE = /^ {0,3}(?:\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?|\|[ \t]*:?-+:?[ \t]*\|)[ \t]*$/
+const THEMATIC_BREAK_LINE = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/
+const SETEXT_UNDERLINE_LINE = /^ {0,3}(?:=+|-+)[ \t]*$/
+const INLINE_HTML_TAG_PATTERN = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+(?:[^<>"']|"[^"]*"|'[^']*')*)?\s*\/?>/g
+const HTML_BR_TAG_PATTERN = /<br\s*\/?>/gi
 
 function toText (text) {
   return String(text ?? '')
@@ -212,51 +214,523 @@ function removeBlankLines (text) {
     .join('\n')
 }
 
-function removeCitationNumbersFromSegment (segment) {
-  const matches = []
-  for (const match of segment.matchAll(CITATION_TOKEN_PATTERN)) {
-    const start = match.index
-    if (isEscapedCharacter(segment, start)) continue
-    const end = start + match[0].length
-    const previous = matches[matches.length - 1]
-    if (previous && CITATION_CLUSTER_GAP_PATTERN.test(segment.slice(previous.end, start))) {
-      previous.end = end
-    } else {
-      matches.push({ start, end })
+function createPlaceholderVault (sourceText) {
+  let prefix = '\uE000MD'
+  let attempt = 0
+  while (sourceText.includes(prefix)) {
+    attempt += 1
+    prefix = `\uE000MD${attempt}_`
+  }
+  const values = []
+  return {
+    stash (value) {
+      const token = `${prefix}${values.length}\uE001`
+      values.push(value)
+      return token
+    },
+    restore (value) {
+      if (!values.length || !value.includes(prefix)) return value
+      const pattern = new RegExp(`${prefix}(\\d+)\uE001`, 'g')
+      return value.replace(pattern, (_, index) => values[Number(index)] ?? '')
     }
   }
-  if (matches.length === 0) return segment
-
-  let result = ''
-  let cursor = 0
-  for (const citation of matches) {
-    const leading = segment.slice(cursor, citation.start).match(/[ \t]+$/u)?.[0] || ''
-    const trailing = segment.slice(citation.end).match(/^[ \t]+/u)?.[0] || ''
-    const replacementStart = citation.start - leading.length
-    const replacementEnd = citation.end + trailing.length
-    const before = segment[replacementStart - 1] || ''
-    const after = segment[replacementEnd] || ''
-
-    result += segment.slice(cursor, replacementStart)
-    if (before === after && DUPLICATE_SENTENCE_PUNCTUATION.has(after)) {
-      cursor = replacementEnd + 1
-      continue
-    }
-    if (isSpaceSeparatedCharacter(before) && isSpaceSeparatedCharacter(after)) result += ' '
-    cursor = replacementEnd
-  }
-  return result + segment.slice(cursor)
 }
 
-function removeCitationNumbers (text) {
-  const source = toText(text)
-  const referenceLabels = collectReferenceLabels(source)
-  return transformOutsideProtectedSegments(source, removeCitationNumbersFromSegment, {
-    referenceLabels,
-    protectImageLabels: true,
-    protectFencedCode: true,
-    protectIndentedCode: true
+function isNonCjkWordCharacter (character) {
+  return Boolean(character) && isWordCharacter(character) && !isCjkCharacter(character)
+}
+
+function stripInlineEmphasis (text) {
+  if (!text || !/[*_~=]/.test(text)) return text
+  const runs = []
+  for (let index = 0; index < text.length;) {
+    const ch = text[index]
+    if (ch !== '*' && ch !== '_' && ch !== '~' && ch !== '=') {
+      index += 1
+      continue
+    }
+    let end = index + 1
+    while (end < text.length && text[end] === ch) end += 1
+    const length = end - index
+    if ((ch === '~' || ch === '=') && length !== 2) {
+      index = end
+      continue
+    }
+    const before = index > 0 ? text[index - 1] : ''
+    const after = end < text.length ? text[end] : ''
+    const afterIsSpace = !after || /\s/u.test(after)
+    const beforeIsSpace = !before || /\s/u.test(before)
+    let canOpen = !afterIsSpace
+    let canClose = !beforeIsSpace
+    if (ch === '_') {
+      const beforeWord = isNonCjkWordCharacter(before)
+      const afterWord = isNonCjkWordCharacter(after)
+      const intraword = beforeWord && afterWord
+      canOpen = !intraword && !afterIsSpace && !beforeWord
+      canClose = !intraword && !beforeIsSpace && !afterWord
+    }
+    if (canOpen || canClose) {
+      runs.push({
+        char: ch,
+        start: index,
+        end,
+        origLength: length,
+        openLeft: length,
+        closeLeft: length,
+        removedPrefix: 0,
+        removedSuffix: 0,
+        canOpen,
+        canClose
+      })
+    }
+    index = end
+  }
+  if (runs.length < 2) return text
+
+  const stack = []
+  for (const closer of runs) {
+    let remainingClose = closer.canClose ? closer.origLength : 0
+    while (remainingClose > 0) {
+      let matchIndex = -1
+      for (let idx = stack.length - 1; idx >= 0; idx -= 1) {
+        const candidate = stack[idx]
+        if (candidate.char !== closer.char || candidate.remainingOpen <= 0) continue
+        if (
+          (closer.char === '*' || closer.char === '_') &&
+          ((candidate.canOpen && candidate.canClose) || (closer.canOpen && closer.canClose)) &&
+          (candidate.origLength + closer.origLength) % 3 === 0 &&
+          (candidate.origLength % 3 !== 0 || closer.origLength % 3 !== 0)
+        ) {
+          continue
+        }
+        matchIndex = idx
+        break
+      }
+      if (matchIndex < 0) break
+      const opener = stack[matchIndex]
+      const used = (closer.char === '~' || closer.char === '=')
+        ? 2
+        : (opener.remainingOpen >= 2 && remainingClose >= 2 ? 2 : 1)
+      opener.removedSuffix += used
+      opener.remainingOpen -= used
+      closer.removedPrefix += used
+      remainingClose -= used
+      stack.length = opener.remainingOpen > 0 ? matchIndex + 1 : matchIndex
+    }
+    const leftoverForOpen = closer.origLength - closer.removedPrefix
+    if (closer.canOpen && leftoverForOpen > 0) {
+      closer.remainingOpen = leftoverForOpen
+      stack.push(closer)
+    }
+  }
+
+  let output = ''
+  let cursor = 0
+  for (const run of runs) {
+    if (run.removedPrefix === 0 && run.removedSuffix === 0) continue
+    output += text.slice(cursor, run.start)
+    const keepStart = run.start + run.removedPrefix
+    const keepEnd = Math.max(keepStart, run.end - run.removedSuffix)
+    if (keepEnd > keepStart) output += text.slice(keepStart, keepEnd)
+    cursor = run.end
+  }
+  return cursor === 0 ? text : output + text.slice(cursor)
+}
+
+function stripMarkdownLinksAndImages (text, referenceLabels = new Set()) {
+  if (!text.includes('[')) return text
+  const bracketEndings = buildDelimiterMap(text, '[', ']')
+  const parenthesisEndings = buildDelimiterMap(text, '(', ')')
+  const frames = [{ start: 0, end: text.length, index: 0, parts: [] }]
+  while (frames.length) {
+    const frame = frames[frames.length - 1]
+    if (frame.index >= frame.end) {
+      const completed = frame.parts.join('')
+      frames.pop()
+      if (!frames.length) return completed
+      frames[frames.length - 1].parts.push(completed)
+      continue
+    }
+
+    const isImage = text[frame.index] === '!' && text[frame.index + 1] === '['
+    const bracketStart = isImage ? frame.index + 1 : frame.index
+    const target = text[bracketStart] === '['
+      ? findMappedLink(text, bracketStart, frame.end, referenceLabels, bracketEndings, parenthesisEndings)
+      : null
+    if (!target) {
+      frame.parts.push(text[frame.index])
+      frame.index += 1
+      continue
+    }
+    frame.index = target.linkEnd + 1
+    frames.push({ start: target.labelStart, end: target.labelEnd, index: target.labelStart, parts: [] })
+  }
+  return ''
+}
+
+function protectInlineCodeAndEscapes (line, vault) {
+  let output = ''
+  for (let index = 0; index < line.length;) {
+    const ch = line[index]
+    if (ch === '\\' && index + 1 < line.length && ASCII_PUNCTUATION.test(line[index + 1])) {
+      output += vault.stash(line[index + 1])
+      index += 2
+      continue
+    }
+    if (ch === '`') {
+      const codeEnd = findCodeSpanEnd(line, index)
+      if (codeEnd > index) {
+        let tickLen = 0
+        while (index + tickLen < codeEnd && line[index + tickLen] === '`') tickLen += 1
+        let inner = line.slice(index + tickLen, codeEnd - tickLen)
+        if (inner.length >= 2 && inner.startsWith(' ') && inner.endsWith(' ') && /[^ ]/.test(inner)) {
+          inner = inner.slice(1, -1)
+        }
+        output += vault.stash(inner)
+        index = codeEnd
+        continue
+      }
+    }
+    output += ch
+    index += 1
+  }
+  return output
+}
+
+function stripInlineMarkdownFromProtected (protectedLine, referenceLabels, footnoteLabels, lineEnding = '\n') {
+  let current = protectedLine
+  if (current.includes('<!--')) {
+    current = current.replace(/<!--[\s\S]*?-->/g, '')
+  }
+  if (current.includes('[^')) {
+    current = current.replace(/\[\^([^\]]+)\](?!:)/g, (full, label) => {
+      const normalized = normalizeReferenceLabel(label)
+      if (footnoteLabels.has(normalized) || /^[A-Za-z0-9_-]{1,32}$/.test(label.trim())) return ''
+      return full
+    })
+  }
+  current = stripMarkdownLinksAndImages(current, referenceLabels)
+    .replace(/<([a-z][a-z0-9+.-]{1,31}:[^<>\s]+)>/gi, '$1')
+    .replace(/<([^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)>/g, '$1')
+    .replace(HTML_BR_TAG_PATTERN, lineEnding)
+    .replace(INLINE_HTML_TAG_PATTERN, '')
+  current = stripInlineEmphasis(current)
+  if (current.endsWith('\\') && !/[A-Za-z]:\\[^\r\n]*\\$/.test(current)) {
+    current = current.slice(0, -1)
+  }
+  return current
+}
+
+function stripAtxHeadingClosingHashes (headingText) {
+  if (/^#+[ \t]*$/.test(headingText)) return ''
+  return headingText.replace(/[ \t]+#+[ \t]*$/, '')
+}
+
+function stripBlockquotePrefix (line, maxDepth = Infinity) {
+  let cursor = 0
+  let depth = 0
+  while (depth < maxDepth && cursor < line.length) {
+    let spaces = 0
+    while (spaces < 3 && line[cursor + spaces] === ' ') spaces += 1
+    if (line[cursor + spaces] !== '>') break
+    cursor += spaces + 1
+    if (line[cursor] === ' ' || line[cursor] === '\t') cursor += 1
+    depth += 1
+  }
+  return { content: line.slice(cursor), depth }
+}
+
+function formatTableRowLine (protectedLine, referenceLabels, footnoteLabels, vault, lineEnding) {
+  let trimmed = protectedLine.trim()
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1)
+  if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1)
+  const cells = trimmed.split('|').map(cell => {
+    const stripped = stripInlineMarkdownFromProtected(cell.trim(), referenceLabels, footnoteLabels, ' ')
+    return vault.restore(stripped).trim()
   })
+  return cells.join('\t')
+}
+
+function collectFootnoteLabels (text) {
+  const labels = new Set()
+  let fenceChar = ''
+  let fenceLen = 0
+  for (const match of text.matchAll(LINE_WITH_ENDING_PATTERN)) {
+    const [, rawLine, ending] = match
+    if (!rawLine && !ending) break
+    const { content } = stripBlockquotePrefix(rawLine)
+    const fence = content.match(/^ {0,3}(`{3,}|~{3,})/u)?.[1] || ''
+    const closing = content.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/u)?.[1] || ''
+    if (fenceChar) {
+      if (closing && closing[0] === fenceChar && closing.length >= fenceLen) {
+        fenceChar = ''
+        fenceLen = 0
+      }
+      continue
+    }
+    if (fence) {
+      fenceChar = fence[0]
+      fenceLen = fence.length
+      continue
+    }
+    const footnote = content.match(/^ {0,3}\[\^([^\]]+)\]:/)
+    if (footnote) labels.add(normalizeReferenceLabel(footnote[1]))
+  }
+  return labels
+}
+
+function collectAllMarkdownReferenceLabels (text) {
+  const referenceLabels = new Set()
+  let fenceChar = ''
+  let fenceLen = 0
+  for (const match of text.matchAll(LINE_WITH_ENDING_PATTERN)) {
+    const [, rawLine, ending] = match
+    if (!rawLine && !ending) break
+    const { content } = stripBlockquotePrefix(rawLine)
+    const fence = content.match(/^ {0,3}(`{3,}|~{3,})/u)?.[1] || ''
+    const closing = content.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/u)?.[1] || ''
+    if (fenceChar) {
+      if (closing && closing[0] === fenceChar && closing.length >= fenceLen) {
+        fenceChar = ''
+        fenceLen = 0
+      }
+      continue
+    }
+    if (fence) {
+      fenceChar = fence[0]
+      fenceLen = fence.length
+      continue
+    }
+    if (/^ {0,3}\[\^[^\]]+\]:/.test(content)) continue
+    const label = parseReferenceDefinition(content)
+    if (label) referenceLabels.add(normalizeReferenceLabel(label))
+  }
+  return referenceLabels
+}
+
+function removeMarkdown (text) {
+  const source = toText(text)
+  if (!source) return ''
+
+  const vault = createPlaceholderVault(source)
+  const referenceLabels = collectAllMarkdownReferenceLabels(source)
+  const footnoteLabels = collectFootnoteLabels(source)
+  const rawLines = []
+  for (const match of source.matchAll(LINE_WITH_ENDING_PATTERN)) {
+    const [, line, ending] = match
+    if (!line && !ending) break
+    rawLines.push({ line, ending })
+  }
+  if (!rawLines.length) return source
+
+  const defaultEnding = rawLines.find(item => item.ending)?.ending || '\n'
+  const sourceEndsWithNewline = Boolean(rawLines[rawLines.length - 1]?.ending)
+  const records = []
+  let fence = null
+  let inHtmlComment = false
+  let inTable = false
+
+  for (let index = 0; index < rawLines.length; index += 1) {
+    const { line: rawLine, ending } = rawLines[index]
+
+    if (fence) {
+      const { content: unquoted, depth } = stripBlockquotePrefix(rawLine, fence.quoteDepth)
+      if (depth < fence.quoteDepth) {
+        fence = null
+      } else {
+        const closing = unquoted.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/u)?.[1] || ''
+        if (closing && closing[0] === fence.char && closing.length >= fence.length) {
+          fence = null
+          records.push({ kind: 'removed', text: '', ending })
+        } else {
+          records.push({ kind: 'code', text: unquoted, ending })
+        }
+        continue
+      }
+    }
+
+    let { content, depth: quoteDepth } = stripBlockquotePrefix(rawLine)
+
+    if (inHtmlComment) {
+      const closeIdx = content.indexOf('-->')
+      if (closeIdx < 0) {
+        records.push({ kind: 'removed', text: '', ending })
+        continue
+      }
+      inHtmlComment = false
+      content = content.slice(closeIdx + 3)
+      if (isBlankLine(content)) {
+        records.push({ kind: 'removed', text: '', ending })
+        continue
+      }
+    }
+
+    while (content.includes('<!--')) {
+      const startIdx = content.indexOf('<!--')
+      const closeIdx = content.indexOf('-->', startIdx + 4)
+      if (closeIdx >= 0) {
+        const before = content.slice(0, startIdx)
+        const after = content.slice(closeIdx + 3)
+        if (!before.trim() && !after.trim()) {
+          content = ''
+          records.push({ kind: 'removed', text: '', ending })
+          break
+        }
+        content = before + after
+      } else {
+        const before = content.slice(0, startIdx)
+        inHtmlComment = true
+        if (!before.trim()) {
+          content = ''
+          records.push({ kind: 'removed', text: '', ending })
+        } else {
+          content = before
+        }
+        break
+      }
+    }
+    if (records.length === index + 1) continue
+
+    const backtickFence = content.match(/^ {0,3}(`{3,})([^`]*)$/u)
+    const tildeFence = !backtickFence ? content.match(/^ {0,3}(~{3,})(.*)$/u) : null
+    const fenceMatch = backtickFence || tildeFence
+    if (fenceMatch) {
+      inTable = false
+      fence = { char: fenceMatch[1][0], length: fenceMatch[1].length, quoteDepth }
+      records.push({ kind: 'removed', text: '', ending })
+      continue
+    }
+
+    const footnoteDef = content.match(/^ {0,3}\[\^([^\]]+)\]:[ \t]*(.*)$/)
+    if (footnoteDef) {
+      inTable = false
+      const body = footnoteDef[2]
+      if (!body.trim()) {
+        records.push({ kind: 'removed', text: '', ending })
+      } else {
+        records.push({ kind: 'paragraph', text: body, ending, quoteDepth })
+      }
+      continue
+    }
+
+    if (parseReferenceDefinition(content)) {
+      inTable = false
+      records.push({ kind: 'removed', text: '', ending })
+      continue
+    }
+
+    if (isBlankLine(content)) {
+      inTable = false
+      records.push({ kind: 'blank', text: '', ending })
+      continue
+    }
+
+    const previous = records[records.length - 1]
+    if (
+      SETEXT_UNDERLINE_LINE.test(content) &&
+      previous &&
+      previous.kind === 'paragraph' &&
+      !previous.isTableRow &&
+      previous.quoteDepth === quoteDepth
+    ) {
+      inTable = false
+      previous.kind = 'heading'
+      records.push({ kind: 'removed', text: '', ending })
+      continue
+    }
+
+    if (TABLE_DELIMITER_LINE.test(content)) {
+      if (previous && previous.kind === 'paragraph' && previous.rawProtected?.includes('|')) {
+        previous.isTableRow = true
+      }
+      inTable = true
+      records.push({ kind: 'removed', text: '', ending, isTableDelimiter: true })
+      continue
+    }
+
+    if (THEMATIC_BREAK_LINE.test(content)) {
+      inTable = false
+      records.push({ kind: 'removed', text: '', ending })
+      continue
+    }
+
+    const atxHeading = content.match(/^ {0,3}#{1,6}(?:[ \t]+|$)(.*)$/)
+    if (atxHeading) {
+      inTable = false
+      const protectedHeading = protectInlineCodeAndEscapes(atxHeading[1], vault)
+      const cleanedHeading = stripAtxHeadingClosingHashes(protectedHeading)
+      records.push({ kind: 'heading', rawProtected: cleanedHeading, ending, quoteDepth })
+      continue
+    }
+
+    const listMatch = content.match(/^([ \t]*)(?:[-+*]|\d{1,9}[.)])(?:[ \t]+(?:\[[ xX]\](?:[ \t]+|$))?([ \t]*.*)|[ \t]*)$/)
+    if (listMatch) {
+      inTable = false
+      const indent = listMatch[1] || ''
+      let rest = listMatch[2] ?? ''
+      while (true) {
+        const nestedQuote = stripBlockquotePrefix(rest)
+        if (nestedQuote.depth > 0) {
+          rest = nestedQuote.content
+          continue
+        }
+        break
+      }
+      const protectedItem = protectInlineCodeAndEscapes(rest, vault)
+      records.push({ kind: 'list', indent, rawProtected: protectedItem, ending, quoteDepth })
+      continue
+    }
+
+    const protectedParagraph = protectInlineCodeAndEscapes(content, vault)
+    const isTableRow = inTable && protectedParagraph.includes('|')
+    if (!isTableRow) inTable = false
+    records.push({
+      kind: 'paragraph',
+      rawProtected: protectedParagraph,
+      isTableRow,
+      ending,
+      quoteDepth
+    })
+  }
+
+  // Collapse redundant blank lines directly caused by removing block-level syntax lines
+  const filtered = []
+  let sawRemovedSinceLastKept = false
+  for (const record of records) {
+    if (record.kind === 'removed') {
+      if (!record.isTableDelimiter) sawRemovedSinceLastKept = true
+      continue
+    }
+    if (record.kind === 'blank' && sawRemovedSinceLastKept) {
+      if (filtered.length === 0 || filtered[filtered.length - 1].kind === 'blank') {
+        continue
+      }
+    }
+    filtered.push({ ...record, precededByRemoved: sawRemovedSinceLastKept })
+    sawRemovedSinceLastKept = false
+  }
+  while (sawRemovedSinceLastKept && filtered.length > 0 && filtered[filtered.length - 1].kind === 'blank') {
+    filtered.pop()
+  }
+
+  const renderedLines = filtered.map((record, idx) => {
+    const lineEnding = record.ending || (idx < filtered.length - 1 ? defaultEnding : '')
+    let lineText = ''
+    if (record.kind === 'code' || record.kind === 'blank') {
+      lineText = record.text || ''
+    } else if (record.isTableRow) {
+      lineText = formatTableRowLine(record.rawProtected, referenceLabels, footnoteLabels, vault, lineEnding || defaultEnding)
+    } else {
+      const protectedInput = record.rawProtected ?? protectInlineCodeAndEscapes(record.text || '', vault)
+      const stripped = stripInlineMarkdownFromProtected(protectedInput, referenceLabels, footnoteLabels, lineEnding || defaultEnding)
+      lineText = (record.indent || '') + vault.restore(stripped)
+    }
+    const isLast = idx === filtered.length - 1
+    const finalEnding = isLast ? (sourceEndsWithNewline ? (record.ending || defaultEnding) : '') : (record.ending || defaultEnding)
+    return lineText + finalEnding
+  })
+
+  return renderedLines.join('')
 }
 
 function findClosingDelimiter (text, start, opening, closing) {
@@ -644,10 +1118,9 @@ function findProtectedMarkdownEnd (text, start, options = {}) {
     if (options.referenceLabels) {
       const explicitReference = text.slice(destinationStart + 1, destinationEnd)
       const reference = normalizeReferenceLabel(explicitReference || label)
-      if (options.referenceLabels.has(reference)) return destinationEnd + 1
+      return options.referenceLabels.has(reference) ? destinationEnd + 1 : -1
     }
-    if (!ASCII_CITATION_TOKEN_PATTERN.test(text.slice(destinationStart, destinationEnd + 1))) return destinationEnd + 1
-    return -1
+    return destinationEnd + 1
   }
   if (options.referenceLabels?.has(normalizeReferenceLabel(label))) return labelEnd + 1
   if (options.protectImageLabels && text[start] === '!') return labelEnd + 1
@@ -827,7 +1300,7 @@ const formatters = Object.freeze({
   ghostCharactersToSpaces,
   removeHalfwidthSpaces,
   removeBlankLines,
-  removeCitationNumbers,
+  removeMarkdown,
   removeLinks,
   spaceCjkLatin: addCjkLatinSpacing,
   punctuationToCjk,
